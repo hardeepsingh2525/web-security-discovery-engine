@@ -241,3 +241,34 @@ async def test_path_replay_reports_unrecoverable(env) -> None:
                                       fingerprint_of=lambda p: _fingerprint(env.discovery, p))
     assert result.status is RestoreStatus.UNRECOVERABLE
     assert result.failed_step == 0
+
+
+async def test_ai_requested_select_exercises_the_requested_option(env) -> None:
+    """D-049: an AI-requested select task with input_value exercises THAT
+    option (and records an honest error when the value is not an option)."""
+    from wde.exploration.planner import DeterministicPlanner
+    from wde.exploration.policy import PolicyGate
+
+    policy = PolicyGate(execution_profile="lower-env", external_side_effects="deny",
+                        allowed_operations=[], denied_url_patterns=[],
+                        scope_include=[], scope_exclude=[])
+    planner = DeterministicPlanner()
+    observation = {"tag": "select", "nameAttr": "wiz_type", "ariaLabel": "",
+                   "text": "", "ancestorContext": [], "role": ""}
+    plan = planner.plan(observation, op="select")
+    plan.input_value = "vendor"  # as the AI's request would set it
+
+    path_id = await env.replay.begin()
+    result = await env.executor.execute(
+        env.handle, observation=observation, plan=plan, path_id=path_id)
+    assert result.outcome.success, result.outcome.error
+    assert result.outcome.dropdown_options == 1
+    # the conditional branch actually fired: vendor_rate is revealed
+    assert await env.page.locator("#cond-vendor input[name='vendor_rate']").is_visible()
+    # an AI value that is not among the options fails honestly
+    plan_bad = planner.plan(observation, op="select")
+    plan_bad.input_value = "not-a-real-option"
+    result_bad = await env.executor.execute(
+        env.handle, observation=observation, plan=plan_bad, path_id=path_id)
+    assert not result_bad.outcome.success
+    assert "not among the select's" in (result_bad.outcome.error or "")

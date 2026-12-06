@@ -168,7 +168,21 @@ class ElementExecutor:
                 await target_locator.fill(plan.input_value or "", timeout=10_000)
                 await page.wait_for_timeout(80)
             elif plan.op == "select":
-                dropdown_options = await self._explore_dropdown(target_locator)
+                if plan.input_value:
+                    # D-049: an AI-requested select carries a specific option —
+                    # exercise THAT value (honest error if it is not an option);
+                    # the default path (no requested value) enumerates bounded
+                    available = await target_locator.evaluate(
+                        "el => Array.from(el.options).map(o => o.value)")
+                    if plan.input_value in available:
+                        await target_locator.select_option(plan.input_value, timeout=5000)
+                        await page.wait_for_timeout(SETTLE_MS)
+                        dropdown_options = 1
+                    else:
+                        error = (f"requested option '{plan.input_value}' is not "
+                                 f"among the select's {len(available)} options")
+                else:
+                    dropdown_options = await self._explore_dropdown(target_locator)
             elif plan.op == "upload":
                 # §6.2: metadata recorded; content is our own generated test payload
                 await target_locator.set_input_files([_test_file(self._prefix)], timeout=10_000)

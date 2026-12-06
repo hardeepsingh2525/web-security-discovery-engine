@@ -672,12 +672,13 @@ class Orchestrator:
 
 def _apply_ai_value_override(plan, intent: dict | None) -> None:
     """D-049: an AI-requested task may carry a specific value in its intent
-    (the AI's only write path is a queued task). The executor honours it
-    exactly as it would honour a planner value — same recording, same gates."""
+    (the AI's only write path is a queued task). Honoured for the value-taking
+    ops (fill, select); the executor validates select values against the
+    element's real options and records an honest error on a mismatch."""
     if not intent or intent.get("source") != "ai":
         return
     ai_value = intent.get("input_value")
-    if ai_value is not None and plan.op == "fill":
+    if ai_value is not None and plan.op in {"fill", "select"}:
         plan.input_value = str(ai_value)
 
 

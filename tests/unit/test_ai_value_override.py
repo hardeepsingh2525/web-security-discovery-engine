@@ -29,7 +29,14 @@ def test_non_ai_intent_is_ignored() -> None:
     assert plan.input_value == before
 
 
-def test_override_applies_only_to_fill() -> None:
+def test_override_applies_to_select_too() -> None:
+    plan = _plan("select")
+    assert plan.input_value is None  # planner leaves select for enumeration
+    _apply_ai_value_override(plan, {"source": "ai", "input_value": "vendor"})
+    assert plan.input_value == "vendor"  # the executor exercises THAT option
+
+
+def test_override_applies_only_to_value_taking_ops() -> None:
     plan = _plan("click")
     _apply_ai_value_override(plan, {"source": "ai", "input_value": "SAVE20"})
     assert plan.input_value is None  # a click plan carries no value to override

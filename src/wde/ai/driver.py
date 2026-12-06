@@ -183,6 +183,7 @@ async def task_exchanges(session: AsyncSession, session_factory: async_sessionma
         "engagement_id": str(engagement_id),
         "count": len(items),
         "exchanges": items,
+        "capped": len(observations) > len(items),  # no silent truncation
     }
     log.info("ai.task_exchanges", task=str(task_id), exchanges=len(items))
     return out
