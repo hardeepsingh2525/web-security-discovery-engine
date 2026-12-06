@@ -1,0 +1,233 @@
+{
+  "generated_at": "2026-12-04T06:58:07.042742+00:00",
+  "url": "http://127.0.0.1:64069/index.html",
+  "schemes": {
+    "attr-sig": {
+      "stability": {
+        "re_render": {
+          "common": 13,
+          "stable": 13,
+          "rate": 1.0
+        },
+        "navigation": {
+          "common": 13,
+          "stable": 13,
+          "rate": 1.0
+        },
+        "modal_reopen": {
+          "common": 17,
+          "stable": 17,
+          "rate": 1.0
+        },
+        "data_change": {
+          "common": 13,
+          "stable": 13,
+          "rate": 1.0
+        }
+      },
+      "collisions": {
+        "t0_list": {
+          "merged_hash_groups": 3,
+          "merged_element_ids": [
+            "btn-export",
+            "btn-export-leave",
+            "row-res-1-delete",
+            "row-res-1-edit",
+            "row-res-2-delete",
+            "row-res-2-edit",
+            "row-res-3-delete",
+            "row-res-3-edit"
+          ]
+        },
+        "t1_rerender": {
+          "merged_hash_groups": 3,
+          "merged_element_ids": [
+            "btn-export",
+            "btn-export-leave",
+            "row-res-1-delete",
+            "row-res-1-edit",
+            "row-res-2-delete",
+            "row-res-2-edit",
+            "row-res-3-delete",
+            "row-res-3-edit"
+          ]
+        },
+        "t2_detail": {
+          "merged_hash_groups": 0,
+          "merged_element_ids": []
+        },
+        "t3_list_back": {
+          "merged_hash_groups": 3,
+          "merged_element_ids": [
+            "btn-export",
+            "btn-export-leave",
+            "row-res-1-delete",
+            "row-res-1-edit",
+            "row-res-2-delete",
+            "row-res-2-edit",
+            "row-res-3-delete",
+            "row-res-3-edit"
+          ]
+        },
+        "t4_modal_open1": {
+          "merged_hash_groups": 3,
+          "merged_element_ids": [
+            "btn-export",
+            "btn-export-leave",
+            "row-res-1-delete",
+            "row-res-1-edit",
+            "row-res-2-delete",
+            "row-res-2-edit",
+            "row-res-3-delete",
+            "row-res-3-edit"
+          ]
+        },
+        "t5_modal_open2": {
+          "merged_hash_groups": 3,
+          "merged_element_ids": [
+            "btn-export",
+            "btn-export-leave",
+            "row-res-1-delete",
+            "row-res-1-edit",
+            "row-res-2-delete",
+            "row-res-2-edit",
+            "row-res-3-delete",
+            "row-res-3-edit"
+          ]
+        },
+        "t6_data_change": {
+          "merged_hash_groups": 3,
+          "merged_element_ids": [
+            "btn-export",
+            "btn-export-leave",
+            "row-res-1-delete",
+            "row-res-1-edit",
+            "row-res-2-delete",
+            "row-res-2-edit",
+            "row-res-3-delete",
+            "row-res-3-edit"
+          ]
+        }
+      },
+      "eligible": true,
+      "total_merged_ids": 48,
+      "data_change_rate": 1.0
+    },
+    "struct-ctx": {
+      "stability": {
+        "re_render": {
+          "common": 13,
+          "stable": 13,
+          "rate": 1.0
+        },
+        "navigation": {
+          "common": 13,
+          "stable": 13,
+          "rate": 1.0
+        },
+        "modal_reopen": {
+          "common": 17,
+          "stable": 17,
+          "rate": 1.0
+        },
+        "data_change": {
+          "common": 13,
+          "stable": 13,
+          "rate": 1.0
+        }
+      },
+      "collisions": {
+        "t0_list": {
+          "merged_hash_groups": 0,
+          "merged_element_ids": []
+        },
+        "t1_rerender": {
+          "merged_hash_groups": 0,
+          "merged_element_ids": []
+        },
+        "t2_detail": {
+          "merged_hash_groups": 0,
+          "merged_element_ids": []
+        },
+        "t3_list_back": {
+          "merged_hash_groups": 0,
+          "merged_element_ids": []
+        },
+        "t4_modal_open1": {
+          "merged_hash_groups": 0,
+          "merged_element_ids": []
+        },
+        "t5_modal_open2": {
+          "merged_hash_groups": 0,
+          "merged_element_ids": []
+        },
+        "t6_data_change": {
+          "merged_hash_groups": 0,
+          "merged_element_ids": []
+        }
+      },
+      "eligible": true,
+      "total_merged_ids": 0,
+      "data_change_rate": 1.0
+    },
+    "text-ctx": {
+      "stability": {
+        "re_render": {
+          "common": 13,
+          "stable": 13,
+          "rate": 1.0
+        },
+        "navigation": {
+          "common": 13,
+          "stable": 13,
+          "rate": 1.0
+        },
+        "modal_reopen": {
+          "common": 17,
+          "stable": 17,
+          "rate": 1.0
+        },
+        "data_change": {
+          "common": 13,
+          "stable": 11,
+          "rate": 0.8462
+        }
+      },
+      "collisions": {
+        "t0_list": {
+          "merged_hash_groups": 0,
+          "merged_element_ids": []
+        },
+        "t1_rerender": {
+          "merged_hash_groups": 0,
+          "merged_element_ids": []
+        },
+        "t2_detail": {
+          "merged_hash_groups": 0,
+          "merged_element_ids": []
+        },
+        "t3_list_back": {
+          "merged_hash_groups": 0,
+          "merged_element_ids": []
+        },
+        "t4_modal_open1": {
+          "merged_hash_groups": 0,
+          "merged_element_ids": []
+        },
+        "t5_modal_open2": {
+          "merged_hash_groups": 0,
+          "merged_element_ids": []
+        },
+        "t6_data_change": {
+          "merged_hash_groups": 0,
+          "merged_element_ids": []
+        }
+      },
+      "eligible": true,
+      "total_merged_ids": 0,
+      "data_change_rate": 0.8462
+    }
+  },
+  "selection_note": "Collision tie broken on the data-change scenario: context that mutates with record data cannot be a stable identity.",
+  "selected": "struct-ctx"
+}

@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: wde-postgres
+    environment:
+      POSTGRES_USER: wde
+      POSTGRES_PASSWORD: wde
+      POSTGRES_DB: wde
+    ports:
+      - "5433:5432"
+    volumes:
+      - wde_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wde"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+volumes:
+  wde_pgdata:

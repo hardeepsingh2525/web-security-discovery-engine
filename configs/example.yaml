@@ -1,0 +1,58 @@
+engagement:
+  name: phase0-demo
+  target_url: http://127.0.0.1:59999
+  environment: test
+  authorization:
+    acknowledged_by: Test Operator
+    authorized_on: '2026-12-04'
+    reference: TEST-001
+execution:
+  profile: lower-env
+  external_side_effects: deny
+  allowed_operations:
+  - create
+  - edit
+  max_depth: 4
+test_data:
+  enabled: true
+  cleanup: verify
+scope:
+  include:
+  - http://127.0.0.1:59999/*
+  exclude:
+  - '*/logout'
+rate_limit:
+  enabled: true
+  max_requests_per_second: 20
+  action_delay_ms: 5
+  max_concurrent_actions: 1
+roles:
+- name: admin
+  login_url: http://127.0.0.1:59999/login
+  credentials_ref: WDE_TEST_ADMIN
+  selectors:
+    username: input[name='username']
+    password: input[name='password']
+    submit: button[type='submit']
+  success_indicator: text=Dashboard
+browser:
+  headless: true
+network_capture:
+  max_body_bytes: 1000000
+evidence:
+  retention: keep_until_export
+ai:
+  budget_cap_usd: 5.0
+  roles:
+    classifier:
+      provider: openai-compatible
+      model: test-model
+      max_tokens: 512
+  price_table:
+    openai-compatible/test-model:
+      input_per_1k: 0.5
+      output_per_1k: 1.5
+exploration:
+  rescan:
+    debounce_ms: 200
+    max_per_page: 4

@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WDE Identity Spike Fixture</title>
+<style>
+  body { font-family: sans-serif; margin: 24px; }
+  nav a, button { margin-right: 8px; }
+  table { border-collapse: collapse; margin-top: 8px; }
+  td, th { border: 1px solid #ccc; padding: 6px 10px; }
+  dialog-marker { display: none; }
+  #modal-root { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; }
+  .modal-card { background: #fff; padding: 20px; border-radius: 8px; min-width: 320px; }
+</style>
+</head>
+<body>
+  <nav role="navigation" aria-label="Main navigation">
+    <a href="#/list" data-spike-id="nav-list" onclick="event.preventDefault();location.hash='#/list'">Resources</a>
+    <a href="#/detail" data-spike-id="nav-detail" onclick="event.preventDefault();location.hash='#/detail'">Resource Detail</a>
+    <button type="button" data-spike-id="btn-rerender" onclick="rerenderList()">Trigger re-render</button>
+    <button type="button" data-spike-id="btn-rename-row1" onclick="renameRow1()">Rename first resource</button>
+  </nav>
+
+  <div id="view"></div>
+  <div id="modal-root" style="display:none"></div>
+
+  <script>
+    // Build-time randomized class names, regenerated on every render —
+    // simulating production CSS-module hashing. Schemes must not depend on classes.
+    const rc = () => 'c-' + Math.random().toString(36).slice(2, 9);
+
+    const state = {
+      route: '#/list',
+      resources: [
+        { id: 'res-1', name: 'Resource Alpha', vendor: 'Vendor One' },
+        { id: 'res-2', name: 'Resource Bravo', vendor: 'Vendor Two' },
+        { id: 'res-3', name: 'Resource Charlie', vendor: 'Vendor Three' },
+      ],
+    };
+
+    const el = (tag, attrs, text) => {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs || {})) {
+        if (k === 'class') node.className = v; else node.setAttribute(k, v);
+      }
+      if (text) node.textContent = text;
+      return node;
+    };
+
+    function renderList() {
+      const view = document.getElementById('view');
+      view.innerHTML = '';
+      const frag = document.createDocumentFragment();
+
+      const resources = el('section', {
+        'role': 'region', 'aria-label': 'Resources', 'data-section': 'resources',
+        'class': rc(),
+      });
+      resources.appendChild(el('h2', { 'data-section-title': 'Resources' }, 'Resources'));
+      resources.appendChild(el('button', {
+        'type': 'button', 'class': rc(), 'data-spike-id': 'btn-create',
+        'onclick': 'openModal()',
+      }, 'Create Resource'));
+      resources.appendChild(el('button', {
+        'type': 'button', 'class': rc(), 'data-spike-id': 'btn-export',
+        'onclick': 'void 0',
+      }, 'Export'));
+
+      const table = el('table', { 'class': rc() });
+      const thead = el('thead', {}, null);
+      const headRow = el('tr', { 'class': rc() });
+      ['Name', 'Vendor', 'Actions'].forEach((h) => headRow.appendChild(el('th', { 'class': rc() }, h)));
+      thead.appendChild(headRow);
+      table.appendChild(thead);
+      const tbody = el('tbody', { 'class': rc() });
+      for (const r of state.resources) {
+        const tr = el('tr', { 'class': rc(), 'data-resource-id': r.id });
+        tr.appendChild(el('td', { 'class': rc() }, r.name));
+        tr.appendChild(el('td', { 'class': rc() }, r.vendor));
+        const actions = el('td', { 'class': rc() });
+        actions.appendChild(el('button', {
+          'type': 'button', 'class': rc(), 'data-spike-id': `row-${r.id}-edit`, 'onclick': 'void 0',
+        }, 'Edit'));
+        actions.appendChild(el('button', {
+          'type': 'button', 'class': rc(), 'data-spike-id': `row-${r.id}-delete`, 'onclick': 'void 0',
+        }, 'Delete'));
+        tr.appendChild(actions);
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      resources.appendChild(table);
+      frag.appendChild(resources);
+
+      const leave = el('section', {
+        'role': 'region', 'aria-label': 'Leave Management', 'data-section': 'leave', 'class': rc(),
+      });
+      leave.appendChild(el('h2', { 'data-section-title': 'Leave Management' }, 'Leave Management'));
+      leave.appendChild(el('button', {
+        'type': 'button', 'class': rc(), 'data-spike-id': 'btn-export-leave', 'onclick': 'void 0',
+      }, 'Export'));
+      frag.appendChild(leave);
+
+      view.appendChild(frag);
+    }
+
+    function renderDetail() {
+      const view = document.getElementById('view');
+      view.innerHTML = '';
+      const section = el('section', {
+        'role': 'region', 'aria-label': 'Resource Detail', 'data-section': 'detail', 'class': rc(),
+      });
+      section.appendChild(el('h2', { 'data-section-title': 'Resource Detail' }, 'Resource Detail'));
+      section.appendChild(el('p', { 'class': rc() }, state.resources[0].name));
+      section.appendChild(el('button', {
+        'type': 'button', 'class': rc(), 'data-spike-id': 'btn-approve', 'onclick': 'void 0',
+      }, 'Approve'));
+      section.appendChild(el('button', {
+        'type': 'button', 'class': rc(), 'data-spike-id': 'btn-reject', 'onclick': 'void 0',
+      }, 'Reject'));
+      view.appendChild(section);
+    }
+
+    function render() {
+      closeModal();
+      if (state.route === '#/detail') renderDetail(); else renderList();
+    }
+
+    function rerenderList() {
+      if (state.route === '#/detail') renderDetail(); else renderList();
+    }
+
+    function renameRow1() {
+      state.resources[0].name = 'Resource Renamed-Alpha';
+      rerenderList();
+    }
+
+    function openModal() {
+      const root = document.getElementById('modal-root');
+      root.innerHTML = '';
+      const overlay = el('div', { 'class': rc() });
+      const card = el('div', { 'role': 'dialog', 'aria-label': 'Create Resource', 'class': 'modal-card ' + rc() });
+      card.appendChild(el('h3', { 'data-dialog-title': 'Create Resource' }, 'Create Resource'));
+      const name = el('input', {
+        'type': 'text', 'name': 'resource_name', 'placeholder': 'Resource name',
+        'class': rc(), 'data-spike-id': 'modal-input-name',
+      });
+      card.appendChild(name);
+      const select = el('select', { 'name': 'employment_type', 'class': rc(), 'data-spike-id': 'modal-select-type' });
+      ['employee', 'vendor'].forEach((o) => {
+        const opt = el('option', { 'value': o }, o);
+        select.appendChild(opt);
+      });
+      select.setAttribute('onchange', "toggleVendor(this.value)");
+      card.appendChild(select);
+      const vendor = el('input', {
+        'type': 'text', 'name': 'vendor_name', 'placeholder': 'Vendor name',
+        'class': rc(), 'data-spike-id': 'modal-input-vendor', 'style': 'display:none',
+      });
+      card.appendChild(vendor);
+      card.appendChild(el('button', {
+        'type': 'button', 'class': rc(), 'data-spike-id': 'modal-cancel', 'onclick': 'closeModal()',
+      }, 'Cancel'));
+      card.appendChild(el('button', {
+        'type': 'button', 'class': rc(), 'data-spike-id': 'modal-create', 'onclick': 'closeModal()',
+      }, 'Create'));
+      overlay.appendChild(card);
+      root.appendChild(overlay);
+      root.style.display = 'flex';
+    }
+
+    function toggleVendor(value) {
+      const vendor = document.querySelector('[data-spike-id="modal-input-vendor"]');
+      if (vendor) vendor.style.display = value === 'vendor' ? 'block' : 'none';
+    }
+
+    function closeModal() {
+      const root = document.getElementById('modal-root');
+      root.innerHTML = '';
+      root.style.display = 'none';
+    }
+
+    window.addEventListener('hashchange', () => { state.route = location.hash; render(); });
+    render();
+  </script>
+</body>
+</html>

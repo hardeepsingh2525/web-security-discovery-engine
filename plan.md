@@ -20,7 +20,7 @@ Build a reusable AI-powered engine capable of exploring different web applicatio
 
 The engine must behave like an experienced manual penetration tester exploring an application for the first time.
 
-It must discover the complete application hierarchy:
+It must discover the application hierarchy as completely as the application permits, and must honestly report every part that could not be discovered:
 
 - Main modules
 - Submodules
@@ -158,8 +158,8 @@ These responsibilities must be separated into independent components.
 | Additional network inspection | Burp Suite proxy | Independent traffic inspection |
 | AI orchestration | Provider-independent LLM adapter | Planning and reasoning |
 | Persistent database | PostgreSQL | Exploration state and inventory |
-| Initial development database | SQLite | Local prototyping |
-| Background execution | Persistent task queue | Exploration scheduling |
+| Initial development database | SQLite | Throwaway prototyping only; retired once Phase 2 begins |
+| Background execution | Database-backed task queue with in-process scheduler | Exploration scheduling |
 | API documentation | OpenAPI-compatible JSON | API inventory export |
 | Evidence storage | Filesystem/object storage | Screenshots, snapshots and HAR |
 | Service layer | FastAPI | Internal application service layer invoked by the CLI |
@@ -195,6 +195,8 @@ Requirements:
 
 All optimizations must preserve evidence, traceability and coverage requirements; cost reduction must never be achieved by silently skipping discovered functionality or required audits.
 
+The adapter exposes four logical LLM roles, each independently configurable through engagement configuration: planner, classifier, vision analyst and auditor-reasoner. Model selection for each role is an operator decision; this specification prescribes no default models.
+
 # 5. Complete System Architecture
 
 The platform should contain the following independent modules.
@@ -222,11 +224,14 @@ Configuration:
 - Test-data policy, including test-record tracking and cleanup settings
 - Rate limiting settings
 - LLM budget cap
+- Authorization acknowledgment (who authorized the engagement and when)
 - Maximum exploration depth
 - Maximum execution time
 - AI provider and model configuration
 
 Credentials must be stored securely and never included in ordinary logs or LLM prompts.
+
+Version 1 supports credentials-based form login with browser session reuse. OAuth, SAML and SSO flows are deferred to a later phase. Where MFA intervenes, the engine pauses for authorized human intervention rather than bypassing it.
 
 Every application engagement must have isolated browser sessions, database records and evidence.
 
@@ -251,6 +256,7 @@ Required functionality:
 - Dialog handling
 - Navigation recovery
 - Configurable rate limiting for actions and requests
+- Session guardian: detection of session expiration and re-authentication within authorized scope
 
 The controller must identify and track:
 
@@ -262,6 +268,8 @@ The controller must identify and track:
 - SPA route changes
 
 It must not assume that every navigation causes a complete page reload.
+
+A session guardian monitors for expired sessions, authentication redirects and 401 responses. When detected, it re-authenticates within authorized scope and records the event; where MFA intervenes it pauses for authorized human intervention. Tasks affected by a session loss are re-driven through path replay rather than marked failed.
 
 ## Module C: Discovery Engine
 
@@ -365,7 +373,11 @@ Implement MutationObserver to identify:
 - Dynamic dropdown content
 - Conditional fields
 
-Every meaningful DOM state change should trigger a controlled rescan.
+Every meaningful DOM state change should trigger a controlled rescan, subject to coalescing rules:
+
+- A debounce window groups rapid successive changes into a single rescan.
+- Each page has a configured maximum number of rescans.
+- Repeated identical change signatures do not trigger additional rescans.
 
 ### C6. Discovery reconciliation
 
@@ -448,6 +460,8 @@ Responsibilities:
 The LLM should receive structured information rather than unrestricted page dumps whenever possible.
 
 Use deterministic rules for straightforward operations and AI reasoning for ambiguous or complex workflows.
+
+Task ordering is deterministic. The scheduler selects the next task from the queue; the LLM plans how to execute it and may propose new tasks, including prerequisite tasks satisfied through the test-data policy. The LLM never reorders, removes or re-prioritizes existing queue entries.
 
 ## Module F: Recursive Exploration Engine
 
@@ -597,6 +611,41 @@ Explore:
 Where authorized and practical, explore all relevant pages rather than only the first page.
 
 Do not automatically create or modify every record in a large dataset.
+
+### F8. Hover and focus exploration
+
+Many controls reveal content only on hover or focus: navigation menus, toolbars, row actions and icon buttons.
+
+For each discovered element, where authorized:
+
+- Hover to reveal dependent menus and panels.
+- Focus to reveal accessibility-driven disclosures.
+- Record newly revealed elements through the normal discovery pipeline.
+- Return the pointer state to neutral after exploration.
+
+### F9. Drag-and-drop interactions
+
+Explore where authorized:
+
+- File drop zones that bypass standard file inputs.
+- Sortable and reorderable lists.
+- Board-style state changes such as moving records between columns.
+- Drop targets that trigger API calls.
+
+Dropped files must come from the approved test-data policy.
+
+### F10. Prerequisite orchestration
+
+Some functionality is reachable only after other operations complete, for example returning an asset that must first be assigned.
+
+When the planner identifies such a prerequisite:
+
+- Check whether the prerequisite operation is permitted by the execution profile and test-data policy.
+- Create the prerequisite through a dedicated test record where allowed.
+- Record the dependency between the prerequisite and dependent functionality.
+- Never create real business records to reach deeper functionality.
+
+## Module G: Full-Page Exploration Engine
 
 ## Module G: Full-Page Exploration Engine
 
@@ -847,6 +896,15 @@ Capture:
 
 Capture WebSocket and server-sent events as supplementary network evidence when relevant.
 
+Capture is subject to configurable limits and classification:
+
+- Configurable maximum body size; larger bodies are recorded as metadata with truncated references.
+- Static assets such as scripts, stylesheets, images and fonts are recorded as raw evidence but excluded from the API inventory.
+- Known third-party and analytics traffic is classified, recorded and excluded from the API inventory by default.
+- Classification is deterministic and configurable; unclassified traffic remains in the inventory.
+
+WebSocket and server-sent events are recorded as supplementary evidence only. They are not correlation candidates.
+
 ## 6.2 Request body handling
 
 Support:
@@ -947,6 +1005,8 @@ Examples:
 
 Maintain access-controlled raw evidence only when explicitly required by the engagement policy.
 
+Evidence retention is configurable per engagement. All evidence is retained while an engagement is open. After the final export, screenshots and captured bodies for verified work may be pruned according to the retention policy, while manifests and hashes are always retained.
+
 ## 6.7 Path parameter normalization
 
 Observed URLs must be normalized into a canonical path template so that the same endpoint hit with different records produces one endpoint definition and many observations.
@@ -975,6 +1035,8 @@ Process:
 6. Use initiator information, where available, to confirm the request originated from application code triggered by the action.
 7. Score each candidate request with a correlation confidence value and store it.
 8. Requests that cannot be attributed remain unattributed rather than being force-matched.
+
+Initiator information is not exposed by Playwright request objects; correlation therefore depends on raw CDP network sessions. This is a mandatory Chromium capability for the correlation algorithm.
 
 # 7. Business Logic Discovery Engine
 
@@ -1140,6 +1202,10 @@ Maintain:
 - External side-effect action patterns
 
 The engine must stop when it encounters an out-of-scope destination or an operation with unclear impact.
+
+Each engagement configuration must record an authorization acknowledgment stating who authorized the assessment and when. The engine refuses to start without it.
+
+Prerequisite operations are subject to the same policies as any other operation. The engine must never create or modify real business records to reach deeper functionality; prerequisites are satisfied only through the approved test-data policy.
 
 ### Load and rate limiting
 
@@ -1354,6 +1420,12 @@ Use proper indexes, foreign keys and transaction management.
 
 interactive_elements must enforce uniqueness of (page_id, identity_hash) so that unstable identity surfaces as a constraint error rather than silent duplication.
 
+api_endpoints must enforce uniqueness of (engagement_id, host, method, path_template). api_observations must prevent duplicate variants while bounding growth through a request-body hash constraint.
+
+pages.state_fingerprint identifies equivalent page states. It drives branch deduplication during exploration and the reuse of previously generated LLM analysis. Its derivation is validated together with element identity in the Phase 0 design spike.
+
+llm_usage cost estimation requires a configurable per-model price table in engagement or global configuration.
+
 Store large screenshots, HAR files, browser snapshots and request or response bodies outside the relational database, keeping references, hashes and sizes in PostgreSQL.
 
 # 11. Exploration Algorithm
@@ -1420,6 +1492,12 @@ The implementation must include:
 - Human approval handling
 - Rate limiting enforcement
 - LLM budget cap enforcement
+- State restoration through path replay
+- Two-phase execution with intent records
+
+Operations follow a two-phase protocol: an intent record is written before execution, and completion is recorded after evidence is captured. On resume, a task left in progress without completion becomes SUSPECT; the engine verifies whether the operation took effect before deciding whether to repeat it. This implements the rule that a potentially destructive operation is never blindly repeated after a crash.
+
+Returning to a workflow state uses recorded navigation paths and re-drives the application when in-session back navigation is not possible. States that cannot be restored are marked inaccessible or uncertain rather than skipped silently.
 
 Do not allow the LLM to directly modify task status or certify page completion.
 
@@ -1472,6 +1550,8 @@ A page with unexplained discrepancies must remain unverified.
 A functionality that is inaccessible must not be counted as explored.
 
 The final report must clearly distinguish observed, inferred and unknown information.
+
+Every verification is a point-in-time observation and must record the capture timestamp. Where the application version or build identifier is discoverable, it is recorded with the verification. Pages must be re-verified after major application changes.
 
 # 13. Error Handling and Recovery
 
@@ -1612,6 +1692,8 @@ Use a modular structure. The following is the proposed initial layout:
 
 Adjust the structure as implementation evolves, but maintain strict separation of responsibilities.
 
+Key additions to this layout: browser/session_guardian.py, network/filters.py, state/path_replay.py.
+
 # 16. Implementation Roadmap
 
 Do not attempt to build everything in one step.
@@ -1632,6 +1714,8 @@ Implement:
 - Documentation
 - Test infrastructure
 - Element identity design spike: prototype and compare at least two fingerprint schemes against the fixture application across re-rendering, navigation away and back, and modal close and reopen scenarios
+- Page state fingerprint design for branch deduplication and LLM analysis reuse
+- DOM summarization schema design for LLM context construction
 
 Acceptance criteria:
 
@@ -1717,6 +1801,7 @@ Implement:
 - Nested functionality
 - CRUD classification
 - Workflow stack
+- Hover and focus exploration
 - Checkpointing
 
 Acceptance criteria:
@@ -1739,6 +1824,7 @@ Implement:
 - Dependent dropdowns
 - Autocomplete
 - File upload metadata
+- Drag-and-drop interactions including file drop zones
 - Form state preservation
 
 Acceptance criteria:
@@ -1838,6 +1924,7 @@ Implement:
 - Regression tests
 - Long-running engagement tests
 - Multiple application compatibility tests
+- Optional keyboard and command-palette exploration behind a configuration flag
 
 Acceptance criteria:
 
@@ -1881,6 +1968,10 @@ The test application must include:
 27. Destructive operations requiring approval.
 28. An application that renders primary content inside iframes.
 29. A page with automation or bot detection that blocks the browser session.
+30. Menus and panels revealed only on hover or focus.
+31. File upload through drag-and-drop onto a drop zone.
+32. Right-click context menus outside tables.
+33. Session expiration in the middle of a nested workflow, followed by recovery.
 
 The engine must pass these scenarios before being considered suitable for real pentest engagements.
 

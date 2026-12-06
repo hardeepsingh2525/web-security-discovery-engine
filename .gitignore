@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Evidence and runtime artifacts (never commit captured data)
+evidence/
+*.har
+spike_*.json
+spike_*.md
+
+# Test-run artifacts
+.test-evidence/
+
+# Local database
+*.db
+*.sqlite3
+
+# OS
+.DS_Store
