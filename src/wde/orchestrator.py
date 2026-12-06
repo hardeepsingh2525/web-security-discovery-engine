@@ -56,7 +56,7 @@ from wde.exploration.policy import PolicyGate
 from wde.exploration.workflow_stack import WorkflowStack
 from wde.forms.explorer import FormExplorer
 from wde.hierarchy.builder import HierarchyBuilder
-from wde.identity.state import route_of, state_fingerprint
+from wde.identity.state import route_of
 from wde.logging_setup import get_logger
 from wde.network.recorder import NetworkRecorder
 from wde.scrolling.engine import ScrollingEngine
@@ -218,9 +218,10 @@ class Orchestrator:
             )
 
             async def fingerprint_of(page, _discovery=discovery):
+                # reuse the scan's own (normalized, KI-017) fingerprint so the
+                # recorded path-step fingerprints always match the pages rows
                 scan = await _discovery.scan(page, dom_only=True)
-                return state_fingerprint(scan.route,
-                                         [e.identity_hash for e in scan.elements if not e.collision])
+                return scan.state_fingerprint
 
             path_id = await PathReplay(session, self._engagement_id, role_row.id).begin()
             await driver.navigate(handle, record.target_url)

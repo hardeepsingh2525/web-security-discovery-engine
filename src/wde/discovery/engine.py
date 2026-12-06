@@ -107,7 +107,14 @@ class DiscoveryEngine:
         else:
             mutation_report = MutationReport()
 
-        identity_hashes = [e.identity_hash for e in elements if not e.collision]
+        # KI-017 normalization: the state fingerprint is computed from the
+        # DOM-sourced identity set only, so a dom-only intermediate scan and a
+        # full multi-source scan of the SAME surface yield the SAME fingerprint
+        # (a11y-only and visual-only identities deliberately do not contribute
+        # — one surface, one pages row; the a11y reconciliation audit pass still
+        # detects them as missing elements if discovery missed them).
+        identity_hashes = [e.identity_hash for e in elements
+                           if not e.collision and self.dom.source in e.sources]
         fingerprint = state_fingerprint(route, identity_hashes)
         page_title = await _title(page)
 

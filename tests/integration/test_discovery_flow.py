@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import select
 
 from tests.conftest import PLAYWRIGHT_AVAILABLE
 from wde.authentication.authenticator import Authenticator
@@ -183,3 +184,54 @@ async def test_mutation_budget_enforced(authed) -> None:
     assert report.budget_exhausted
     assert not report.rescan_triggered  # exhausted budget blocks further rescans
     assert engine.mutations.rescan_count == 0
+
+
+async def test_state_fingerprint_is_scan_mode_invariant(driver, authed, app_server) -> None:
+    """KI-017 normalization: a dom-only scan and a full multi-source scan of
+    the SAME surface produce the SAME state fingerprint, so recording the page
+    in both modes yields one pages row instead of a scan-mode artifact pair."""
+    engine = DiscoveryEngine(enable_visual=False)
+    dom_only_scan = await engine.scan(authed.page, dom_only=True)
+    full_scan = await engine.scan(authed.page, dom_only=False)
+    assert full_scan.state_fingerprint == dom_only_scan.state_fingerprint
+
+    # a11y-only identities (present only in the full scan) do not shift the
+    # fingerprint: the identity SETS differ, the normalized fingerprint does not
+    full_hashes = {e.identity_hash for e in full_scan.elements if not e.collision}
+    dom_hashes = {e.identity_hash for e in dom_only_scan.elements if not e.collision}
+    assert dom_hashes <= full_hashes
+
+
+
+async def test_scan_mode_fingerprints_converge_to_one_pages_row(
+        db_session, make_engagement, authed, app_server, monkeypatch) -> None:
+    """KI-017 normalization, persistence level: recording the same surface
+    from a dom-only scan and a full scan yields ONE pages row (before the
+    normalization this produced a scan-mode artifact pair)."""
+    from wde.hierarchy.builder import HierarchyBuilder
+    from wde.state.models import Page
+
+    monkeypatch.setenv("WDE_FIXTURE_USER_USERNAME", "testuser")
+    monkeypatch.setenv("WDE_FIXTURE_USER_PASSWORD", "testpass")
+    record = await make_engagement(target_url=app_server.base_url)
+    await db_session.commit()
+
+    engine = DiscoveryEngine(enable_visual=False)
+    hierarchy = HierarchyBuilder(db_session, record.id, app_server.base_url)
+    dom_scan = await engine.scan(authed.page, dom_only=True)
+    full_scan = await engine.scan(authed.page, dom_only=False)
+    assert full_scan.state_fingerprint == dom_scan.state_fingerprint
+
+    page_1 = await hierarchy.record_page(
+        route=dom_scan.route, title=dom_scan.page_title,
+        state_fingerprint=dom_scan.state_fingerprint)
+    page_2 = await hierarchy.record_page(
+        route=full_scan.route, title=full_scan.page_title,
+        state_fingerprint=full_scan.state_fingerprint)
+    assert page_1 == page_2  # record_page returns the page id: one row
+
+    rows = (await db_session.execute(
+        select(Page).where(Page.id == page_1)
+    )).scalars().all()
+    fingerprints = {r.state_fingerprint for r in rows}
+    assert fingerprints == {dom_scan.state_fingerprint}
