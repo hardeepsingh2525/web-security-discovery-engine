@@ -65,7 +65,7 @@ cp .env.example .env                 # set WDE_DATABASE_URL (+ secrets when need
 .venv/bin/wde selftest browser       # sanity: browser launches and navigates
 ```
 
-Optional: MCP adapter → `.venv/bin/pip install -e ".[mcp]"`, then run `.venv/bin/wde-mcp`.
+Optional: MCP adapter + AI brain → `.venv/bin/pip install -e ".[mcp]"`, then run `.venv/bin/wde-mcp`. The AI-driving procedure (loop, stopping condition, white-box cross-check) is in `docs/AI_DRIVER.md`; `wde converge <id>` drives engine rounds to the checkable stopping condition.
 
 ## 5. Usage
 

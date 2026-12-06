@@ -1,10 +1,12 @@
 # Current Task
 
 **Last updated:** 2026-12-06
-**Current phase:** Post-roadmap refinements 1–4 IMPLEMENTED (operator-approved). Roadmap Phases 0–10 remain complete. Awaiting operator review.
+**Current phase:** AI brain (D-049) IMPLEMENTED — phases A/B/C committed. Roadmap 0–10 + post-roadmap refinements remain complete. Awaiting operator review.
 **Current objective:** Operator approval of this session's report. The deferred-for-later register below is the standing backlog — nothing else is owed.
 
 ## Completed this session
+
+- **AI brain (D-049, three commits)** — Phase A: MCP `review_queue` / `task_exchanges` / `enqueue_task` over `wde/ai/driver.py` (reads are redacted; the write path creates dedup-keyed, PolicyGate-gated QUEUED tasks; executor honours AI value overrides); Phase B: `wde converge` + MCP `converge` with the checkable stopping condition (`CoverageEngine.convergence_state`) — plus two honest loop-termination fixes (proposed_task was persisted before being stamped; re-proposed findings never resolved); Phase C: `docs/AI_DRIVER.md` (the driving procedure + white-box cross-check).
 
 - **Git checkpoint** — commit `09e4840`: the verified roadmap-complete state (Phases 0–10, 245/245 tests). Four further commits, one per item. Local only; **not pushed** (remote `origin` exists — pushing awaits operator instruction).
 - **Item 1 — Auditor keyboard-traversal pass (KI-005/023, D-048)**: sixth audit pass; bounded Tab sweep + Ctrl/Cmd+K palette probe; shared implementation with the executor's `key_sweep` op (`src/wde/exploration/keyboard.py`). Read-only. Detects keyboard-only controls and keyboard-invoked overlays; findings propose tasks like every other pass (TD-011 unchanged). Fixture gained `/palette`. Tests: detection + proposal, zero false positives on a fully-recorded surface, executor refactor behavior-identical.
