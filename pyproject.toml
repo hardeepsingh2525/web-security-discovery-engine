@@ -26,10 +26,15 @@ dev = [
     "pytest>=8.2",
     "pytest-asyncio>=0.23",
     "ruff>=0.4",
+    "mypy>=1.11",
+]
+mcp = [
+    "mcp>=2.3,<3",
 ]
 
 [project.scripts]
 wde = "wde.cli.app:main"
+wde-mcp = "wde.mcp_server:main"
 
 [build-system]
 requires = ["hatchling"]
