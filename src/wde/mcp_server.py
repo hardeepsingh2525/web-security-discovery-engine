@@ -46,13 +46,21 @@ REPORT_METHODS = {
 
 @asynccontextmanager
 async def _session() -> AsyncIterator[Any]:
-    """One short-lived session per tool call (CLI-equivalent wiring)."""
+    """One short-lived session per tool call (CLI-equivalent wiring).
+
+    Yields the session with two attributes the D-049 tools need: ``factory``
+    (for evidence-store short transactions) and ``evidence_root``.
+    """
+    import os
+
     from wde.state.db import create_engine, create_session_factory
 
     engine = create_engine()
     try:
         factory = create_session_factory(engine)
         async with factory() as session:
+            session.factory = factory  # type: ignore[attr-defined]
+            session.evidence_root = os.environ.get("WDE_EVIDENCE_ROOT", "./evidence")  # type: ignore[attr-defined]
             yield session
             await session.commit()
     finally:
@@ -314,6 +322,57 @@ def build_server() -> Any:
             async with _session() as session:
                 result = await ReportingService(
                     session, uuid.UUID(engagement_id)).evidence_report()
+            return _serialize(result)
+        except Exception as exc:  # noqa: BLE001
+            return _tool_error(exc)
+
+    # -- the brain's senses and only write path (D-049) -----------------------
+
+    @server.tool()
+    async def review_queue(engagement_id: str) -> str:
+        """Tasks needing judgment (NEEDS_REVIEW / FAILED / BLOCKED / SUSPECT)
+        with reasons, element context and evidence pointers. Resolve items by
+        requesting targeted work via enqueue_task."""
+        try:
+            from wde.ai.driver import review_queue as _review_queue
+
+            async with _session() as session:
+                result = await _review_queue(session, uuid.UUID(engagement_id))
+            return _serialize(result)
+        except Exception as exc:  # noqa: BLE001
+            return _tool_error(exc)
+
+    @server.tool()
+    async def task_exchanges(engagement_id: str, task_id: str) -> str:
+        """Captured request/response pairs attributed to one task (redacted
+        bodies included) — the evidence to reason about before requesting a
+        retry or probe via enqueue_task."""
+        try:
+            from wde.ai.driver import task_exchanges as _task_exchanges
+
+            async with _session() as session:
+                result = await _task_exchanges(
+                    session, session.factory, session.evidence_root,
+                    uuid.UUID(engagement_id), uuid.UUID(task_id))
+            return _serialize(result)
+        except Exception as exc:  # noqa: BLE001
+            return _tool_error(exc)
+
+    @server.tool()
+    async def enqueue_task(engagement_id: str, element_id: str, op: str,
+                           reason: str, input_value: str | None = None) -> str:
+        """Request ONE targeted exploration action (the AI's only write path,
+        D-049): op is click|fill|select|hover|focus|upload|dropzone|drag|
+        key_sweep on a known element_id; input_value overrides the fill value.
+        The request becomes a dedup-keyed, PolicyGate-gated, recorded task —
+        it never sends anything directly and cannot reorder or remove work."""
+        try:
+            from wde.ai.driver import enqueue_ai_task
+
+            async with _session() as session:
+                result = await enqueue_ai_task(
+                    session, uuid.UUID(engagement_id), element_id=element_id,
+                    op=op, input_value=input_value, reason=reason)
             return _serialize(result)
         except Exception as exc:  # noqa: BLE001
             return _tool_error(exc)

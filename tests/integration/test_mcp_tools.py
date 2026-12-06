@@ -11,6 +11,7 @@ import json
 import uuid
 
 import pytest
+from sqlalchemy import select
 
 from tests.conftest import DB_AVAILABLE
 
@@ -80,3 +81,57 @@ async def test_unknown_inputs_error_cleanly(make_engagement, db_session) -> None
 
     bad_control = await _call("run_control", {"engagement_id": str(record.id), "action": "explode"})
     assert "error" in bad_control
+
+
+async def test_brain_tools_over_mcp(make_engagement, db_session) -> None:
+    """D-049 over the MCP surface: enqueue_task queues a policy-gated task,
+    review_queue lists failures with reasons, task_exchanges reads exchanges."""
+    from wde.coverage.engine import CoverageEngine, TaskOutcome
+    from wde.discovery.reconcile import DiscoveredElement
+    from wde.discovery.registry import ElementRegistry
+    from wde.hierarchy.builder import HierarchyBuilder
+    from wde.state.models import Role
+
+    record = await make_engagement()
+    await db_session.commit()
+    role_id = (await db_session.execute(
+        select(Role.id).where(Role.engagement_id == record.id))).scalars().one()
+    hierarchy = HierarchyBuilder(db_session, record.id, "http://app.test")
+    page_id = await hierarchy.record_page(route="/", title="t",
+                                          state_fingerprint=f"fp-{uuid.uuid4().hex[:8]}")
+    element = DiscoveredElement(
+        observation={"tag": "input", "type": "text", "nameAttr": "coupon",
+                     "ariaLabel": "Coupon code", "text": "", "ancestorContext": []},
+        identity_hash=f"hash-{uuid.uuid4().hex[:12]}", sources={"dom"})
+    rows = await ElementRegistry(db_session).persist(page_id=page_id, role_id=role_id,
+                                                     elements=[element])
+    element_id = str(rows.element_rows[element.identity_hash])
+    await db_session.commit()  # the tools run on their own sessions
+
+    # the AI's write path through MCP
+    out = await _call("enqueue_task", {
+        "engagement_id": str(record.id), "element_id": element_id, "op": "fill",
+        "input_value": "SAVE20", "reason": "retry with a plausible coupon code"})
+    assert out["queued"], out
+    task_id = out["requested"]["task_id"]
+
+    # it executes and fails; the brain reads the queue
+    coverage = CoverageEngine(db_session, record.id)
+    await coverage.begin(uuid.UUID(task_id))
+    await coverage.complete(uuid.UUID(task_id), TaskOutcome(
+        success=False, error="server replied 422: coupon code invalid"))
+    await db_session.commit()
+
+    queue = await _call("review_queue", {"engagement_id": str(record.id)})
+    match = next(i for i in queue["items"] if i["task_id"] == task_id)
+    assert "coupon code invalid" in json.dumps(match["latest_event"], default=str)
+
+    exchanges = await _call("task_exchanges", {"engagement_id": str(record.id),
+                                               "task_id": task_id})
+    assert exchanges["count"] == 0  # failed before any request fired: honest zero
+
+    # invalid op refused cleanly over MCP
+    bad = await _call("enqueue_task", {"engagement_id": str(record.id),
+                                       "element_id": element_id, "op": "drop_table",
+                                       "reason": "nope"})
+    assert "error" in bad

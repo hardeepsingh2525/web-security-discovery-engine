@@ -185,23 +185,27 @@ class CoverageEngine:
         return verdict
 
     async def queue_auditor_proposals(self) -> list[uuid.UUID]:
-        """Re-exploration workflow (H3): queue auditor-proposed DISCOVERED tasks.
+        """Re-exploration workflow (H3): queue auditor-proposed DISCOVERED tasks."""
+        return await self.queue_proposals("audit")
 
-        The auditor proposes (creates DISCOVERED tasks with `audit:` dedup keys);
-        the CoverageEngine disposes — only it transitions them to QUEUED (TD-011).
-        """
+    async def queue_proposals(self, source: str) -> list[uuid.UUID]:
+        """Queue DISCOVERED tasks proposed by a source (``audit``, ``ai``).
+
+        Proposers create DISCOVERED tasks with ``<op>:<source>:...`` dedup keys;
+        the CoverageEngine disposes — only it transitions them to QUEUED
+        (TD-011). Used by the auditor (H3) and by AI requests (D-049)."""
         from wde.state.models import ExplorationTask
 
         rows = (await self._session.execute(
             select(ExplorationTask).where(
                 ExplorationTask.engagement_id == self._engagement_id,
                 ExplorationTask.execution_status == "DISCOVERED",
-                ExplorationTask.dedup_key.like("%:audit:%"),
+                ExplorationTask.dedup_key.like(f"%:{source}:%"),
             )
         )).scalars().all()
         queued: list[uuid.UUID] = []
         for row in rows:
-            await self._tasks.transition(row.id, "QUEUED", reason="auditor proposal accepted")
+            await self._tasks.transition(row.id, "QUEUED", reason=f"{source} proposal accepted")
             queued.append(row.id)
         return queued
 

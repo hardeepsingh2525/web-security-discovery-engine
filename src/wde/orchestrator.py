@@ -460,6 +460,7 @@ class Orchestrator:
         """Dispatch and execute one task; returns (outcome, executor result)."""
         observation = await self._observation_for(session, task.element_id)
         plan = planner.plan(observation, op=task.task_type)
+        _apply_ai_value_override(plan, task.intent)
         await tasks_repo.record_intent(task.id, {
             "action": plan.op, "target": plan.target,
             "path_id": str(path_id), "expected_evidence": plan.expected_network_evidence,
@@ -667,6 +668,17 @@ class Orchestrator:
                 hover_budget -= 1
                 enqueued += 1
         return enqueued
+
+
+def _apply_ai_value_override(plan, intent: dict | None) -> None:
+    """D-049: an AI-requested task may carry a specific value in its intent
+    (the AI's only write path is a queued task). The executor honours it
+    exactly as it would honour a planner value — same recording, same gates."""
+    if not intent or intent.get("source") != "ai":
+        return
+    ai_value = intent.get("input_value")
+    if ai_value is not None and plan.op == "fill":
+        plan.input_value = str(ai_value)
 
 
 def _count(summary: RunSummary, status: str) -> None:
