@@ -84,6 +84,10 @@ class TestDataConfig(_StrictModel):
     enabled: bool = False
     markers: TestDataMarkers = Field(default_factory=TestDataMarkers)
     cleanup: Literal["none", "best_effort", "verify"] = "best_effort"
+    # KI-020/D-047: bounded invalid-value probes against declared constraints.
+    # Dual-gated: this flag AND PolicyGate (probe submits are Category 2; prod
+    # default-denies) must both allow.
+    negative_probing: bool = False
 
 
 class ScopeConfig(_StrictModel):

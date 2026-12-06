@@ -215,6 +215,7 @@ class Orchestrator:
             form_explorer = FormExplorer(
                 session, policy=policy, recorder=recorder, workflows=role_workflows,
                 test_data_prefix=config.test_data.markers.prefix,
+                negative_probing=config.test_data.negative_probing,
             )
 
             async def fingerprint_of(page, _discovery=discovery):

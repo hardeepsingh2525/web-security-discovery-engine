@@ -210,3 +210,113 @@ async def test_drag_reorder_sortable_list(env) -> None:
         ".map(li => li.textContent.trim()).join(',')"
     )
     assert order == "Sortable A,Sortable C,Sortable B"
+
+
+async def test_negative_probing_observes_enforcement_layers(env, app_server) -> None:
+    """KI-020/D-047: bounded invalid-value probes reveal which layer enforces
+    a declared constraint — html5 (browser blocked), server (4xx), or accepted
+    (2xx: declared constraint NOT enforced server-side)."""
+    await env.page.goto(app_server.base_url + "/validation")
+    await env.page.wait_for_load_state("domcontentloaded")
+    from wde.exploration.policy import PolicyGate as _PG
+
+    policy = _PG(execution_profile="lower-env", external_side_effects="deny",
+                 allowed_operations=[], denied_url_patterns=[],
+                 scope_include=[], scope_exclude=[])
+    probe_explorer = FormExplorer(
+        env.session, policy=policy, recorder=env.recorder, workflows=env.workflows,
+        test_data_prefix="wt-", negative_probing=True,
+    )
+    path_id = await env.replay.begin()
+    records = await probe_explorer.explore_forms(
+        env.handle, path_id=path_id,
+        fingerprint_of=lambda p: _fingerprint(env.discovery, p),
+        role_config=ROLE_CONFIG, role_id=env.role_id,
+    )
+    server_form = next((r for r in records if r.fields
+                        and any(f.get("name") == "amount" for f in r.fields)), None)
+    assert server_form is not None, f"server-side form not explored: {[r.form_name for r in records]}"
+
+    # probes ran (lower-env profile authorizes the Category-2 submit)
+    assert server_form.negative_probes, "no probes recorded on the constrained form"
+    by_field = {p["field"]: p for p in server_form.negative_probes}
+
+    # amount: declared max=100; server enforces → probe rejected with 422
+    amount = by_field.get("amount")
+    assert amount is not None and amount.get("rejected_by") == "server", f"amount probe: {amount}"
+    assert amount.get("status") == 422
+
+    # code: declared pattern [A-Z]{3}; server does NOT enforce → accepted
+    code = by_field.get("code")
+    assert code is not None and code.get("rejected_by") == "accepted", f"code probe: {code}"
+
+    # bounded: max 2 probes per form even with more constrained fields
+    assert len(server_form.negative_probes) <= 2
+
+    # probes persist on the field's validation_rules
+    await env.session.commit()
+    from wde.state.models import FormField
+
+    rows = (await env.session.execute(
+        select(FormField).where(FormField.field_name == "amount")
+    )).scalars().all()
+    assert any((r.validation_rules or {}).get("negative_probe", {}).get("rejected_by") == "server"
+               for r in rows), "probe result not persisted on validation_rules"
+
+
+async def test_negative_probing_disabled_records_unprobed_note(env, app_server) -> None:
+    """Default-off: constrained forms record an explicit unprobed note, and no
+    probe submission happens."""
+    from wde.exploration.policy import PolicyGate as _PG
+
+    policy = _PG(execution_profile="lower-env", external_side_effects="deny",
+                 allowed_operations=[], denied_url_patterns=[],
+                 scope_include=[], scope_exclude=[])
+    explorer = FormExplorer(
+        env.session, policy=policy, recorder=env.recorder, workflows=env.workflows,
+        test_data_prefix="wt-", negative_probing=False,
+    )
+    await env.page.goto(app_server.base_url + "/validation")
+    await env.page.wait_for_load_state("domcontentloaded")
+    path_id = await env.replay.begin()
+    records = await explorer.explore_forms(
+        env.handle, path_id=path_id,
+        fingerprint_of=lambda p: _fingerprint(env.discovery, p),
+        role_config=ROLE_CONFIG, role_id=env.role_id,
+    )
+    constrained = [r for r in records
+                   if any(f.get("pattern") or f.get("type") == "number" for f in r.fields)]
+    assert constrained, "no constrained form found"
+    for r in constrained:
+        assert not r.negative_probes
+        assert any("negative probing disabled" in n for n in r.notes), r.notes
+
+
+async def test_html5_validation_rejects_probe_before_request(env, app_server) -> None:
+    """Form B keeps browser validation on: the probe is rejected_by html5 and
+    no request fires."""
+    await env.page.goto(app_server.base_url + "/validation")
+    await env.page.wait_for_load_state("domcontentloaded")
+    from wde.exploration.policy import PolicyGate as _PG
+
+    policy = _PG(execution_profile="lower-env", external_side_effects="deny",
+                 allowed_operations=[], denied_url_patterns=[],
+                 scope_include=[], scope_exclude=[])
+    probe_explorer = FormExplorer(
+        env.session, policy=policy, recorder=env.recorder, workflows=env.workflows,
+        test_data_prefix="wt-", negative_probing=True,
+    )
+    path_id = await env.replay.begin()
+    records = await probe_explorer.explore_forms(
+        env.handle, path_id=path_id,
+        fingerprint_of=lambda p: _fingerprint(env.discovery, p),
+        role_config=ROLE_CONFIG, role_id=env.role_id,
+    )
+    html5_form = next((r for r in records
+                       if any(f.get("name") == "ticket" for f in r.fields)), None)
+    assert html5_form is not None, f"html5 form not explored: {[r.form_name for r in records]}"
+    ticket = next((p for p in html5_form.negative_probes if p.get("field") == "ticket"), None)
+    assert ticket is not None, f"ticket probe missing: {html5_form.negative_probes}"
+    assert ticket.get("rejected_by") == "html5"
+    assert ticket.get("validation_message"), "no browser validation message captured"
+    assert "status" not in ticket  # no request fired

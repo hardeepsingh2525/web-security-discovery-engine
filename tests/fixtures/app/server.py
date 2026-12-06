@@ -166,6 +166,33 @@ document.addEventListener('keydown', (e) => {
 </script>
 </body></html>"""
 
+# Validation surface (KI-020/D-047): form A is `novalidate` (HTML5 blocking is
+# disabled, so probes reach the server); form B keeps browser validation on
+# (HTML5 rejects the probe before any request fires).
+VALIDATION_PAGE = """<!DOCTYPE html><html><head><title>Validation</title></head><body>
+<h1>Validation</h1>
+<form id="frm-server" novalidate>
+  <input name="title" required aria-label="Title">
+  <input name="amount" type="number" min="1" max="100" aria-label="Amount">
+  <input name="code" pattern="[A-Z]{3}" aria-label="Code">
+  <button type="submit">Validate record</button>
+</form>
+<form id="frm-html5">
+  <input name="ticket" pattern="[A-Z]{3}" required aria-label="Ticket">
+  <button type="submit">Check ticket</button>
+</form>
+<script>
+document.getElementById('frm-server').addEventListener('submit', (e) => {
+  e.preventDefault();
+  fetch('/api/validate', {method: 'POST', body: new URLSearchParams(new FormData(e.target))});
+});
+document.getElementById('frm-html5').addEventListener('submit', (e) => {
+  e.preventDefault();
+  fetch('/api/html5check', {method: 'POST', body: new URLSearchParams(new FormData(e.target))});
+});
+</script>
+</body></html>"""
+
 APP_PAGE = """<!DOCTYPE html><html><head><title>Resource Workspace</title></head><body>
 <style>
   #custom-slider, #custom-icon { display: inline-block; width: 32px; height: 32px; background: #ddd; vertical-align: middle; margin-right: 8px; }
@@ -511,6 +538,8 @@ class AppHandler(BaseHTTPRequestHandler):
             self._send(STUCK_PAGE)
         elif path == "/palette":
             self._send(PALETTE_PAGE)
+        elif path == "/validation":
+            self._send(VALIDATION_PAGE)
         elif path == "/logout":
             token = self._cookie()
             self.state.expire(token)
@@ -574,6 +603,26 @@ class AppHandler(BaseHTTPRequestHandler):
                 return
             self._json({"received_bytes": len(body), "content_type": self.headers.get("Content-Type", "")},
                        status=201)
+        elif path == "/api/validate":
+            if not self.state.valid(self._cookie()):
+                self._json({"error": "unauthorized"}, status=401)
+                return
+            form = parse_qs(body.decode())
+            try:
+                amount = int(form.get("amount", ["0"])[0])
+            except ValueError:
+                amount = 0
+            if not 1 <= amount <= 100:  # server-side enforcement of the declared range
+                self._json({"error": "amount out of range"}, status=422)
+                return
+            # NOTE: `code` (declared pattern [A-Z]{3}) is deliberately NOT
+            # enforced server-side — the probe's "accepted" finding
+            self._json({"ok": True, "received": {k: v[0] for k, v in form.items()}}, status=201)
+        elif path == "/api/html5check":
+            if not self.state.valid(self._cookie()):
+                self._json({"error": "unauthorized"}, status=401)
+                return
+            self._json({"ok": True}, status=201)
         elif path == "/api/workflow":
             if not self.state.valid(self._cookie()):
                 self._json({"error": "unauthorized"}, status=401)

@@ -49,6 +49,7 @@ MAX_FORMS = 5
 MAX_STAGES = 8
 MAX_CONDITIONAL_SELECTS = 3
 MAX_CONDITIONAL_OPTIONS = 4
+MAX_NEGATIVE_PROBES = 2  # per form (D-047)
 SETTLE_MS = 200
 
 FIELD_EXTRACT_SCRIPT = """
@@ -114,6 +115,7 @@ class FormRecord:
     autocomplete_options: list[dict]
     exchanges: list[dict]
     submitted: bool
+    negative_probes: list[dict] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
 
@@ -128,6 +130,7 @@ class FormExplorer:
         test_data_prefix: str = "wt-",
         max_forms: int = MAX_FORMS,
         max_stages: int = MAX_STAGES,
+        negative_probing: bool = False,
     ) -> None:
         self._session = session
         self._policy = policy
@@ -136,6 +139,7 @@ class FormExplorer:
         self._prefix = test_data_prefix
         self._max_forms = max_forms
         self._max_stages = max_stages
+        self._negative_probing = negative_probing  # D-047: dual-gated with PolicyGate
 
     async def explore_forms(
         self, handle, *, path_id: uuid.UUID, fingerprint_of=None,
@@ -187,6 +191,27 @@ class FormExplorer:
 
         # multi-stage traversal (F5)
         record.stages = await self._traverse_stages(form, frame)
+
+        # negative-value probing (KI-020/D-047): which layer enforces the
+        # declared constraints? Dual-gated (config flag + PolicyGate Category 2)
+        constrained = [f for f in fields if self._invalid_value(f)[0] is not None
+                       and f.get("visible")]
+        if not constrained:
+            pass  # nothing proable: no declared constraint a probe could violate
+        elif not self._negative_probing:
+            record.notes.append(
+                f"negative probing disabled by config; {len(constrained)} "
+                "constrained field(s) unprobed")
+        else:
+            decision = self._policy.authorize(
+                "click", {"text": "submit form", "ariaLabel": ""}, page.url)
+            if not decision.allowed:
+                record.notes.append(f"negative probing not authorized: {decision.reason}")
+            else:
+                record.negative_probes = await self._negative_probe(page, form, constrained)
+                record.notes.append(
+                    f"negative probing: {len(record.negative_probes)} probe(s); "
+                    f"decision: {decision.reason}")
 
         # submit, policy-gated; file-only forms are recorded but not submitted
         if self._is_file_only(fields):
@@ -382,6 +407,118 @@ class FormExplorer:
         return [{"method": e.method, "path": e.path, "status": e.response_status}
                 for e in exchanges[:8]], bool(exchanges)
 
+    # -- negative probing (KI-020/D-047) ---------------------------------------------
+
+    def _invalid_value(self, f: dict) -> tuple[str | None, str]:
+        """A value that violates the field's declared constraint, plus the
+        constraint kind; (None, "") when no violating value is constructible.
+        Pattern candidates are verified against the declared regex in-page
+        before submission (D-047: never submit a value that fails to violate)."""
+        prefix = self._prefix
+        ftype = f.get("type", "")
+        if f.get("pattern"):
+            return f"{prefix}INVALID-probe!", "pattern"
+        if ftype == "email":
+            return f"{prefix}not-an-email", "type_email"
+        if ftype == "url":
+            return f"{prefix}not-a-url", "type_url"
+        if ftype == "number":
+            try:
+                if f.get("max"):
+                    return str(int(float(f["max"])) + 1), "range_max"
+                if f.get("min"):
+                    return str(int(float(f["min"])) - 1), "range_min"
+            except (ValueError, TypeError):
+                pass
+        if f.get("minlength"):
+            try:
+                return "x" * max(int(f["minlength"]) - 1, 0), "minlength"
+            except (ValueError, TypeError):
+                pass
+        return None, ""
+
+    async def _negative_probe(self, page: Page, form, constrained: list[dict]) -> list[dict]:
+        """One bounded probe submission per constrained field: fill the probe
+        field with an invalid value (all other fields valid), submit, and
+        observe which layer rejected it."""
+        probes: list[dict] = []
+        for f in constrained[:MAX_NEGATIVE_PROBES]:
+            result = await self._probe_field(page, form, f)
+            if result is not None:
+                probes.append(result)
+        return probes
+
+    async def _probe_field(self, page: Page, form, f: dict) -> dict | None:
+        name = f.get("name", "")
+        value, kind = self._invalid_value(f)
+        if not name or value is None:
+            return None
+        if kind == "pattern":
+            # D-047: verify the candidate actually violates the declared
+            # pattern under HTML5 semantics (the pattern is implicitly anchored
+            # and compiled with the 'v' flag). Candidates run non-matching
+            # first-typical-classes → strings; none violate ⇒ honest skip.
+            chosen = None
+            try:
+                chosen = await page.evaluate(
+                    """([pat, candidates]) => {
+                      let re; try { re = new RegExp('^(?:' + pat + ')$'); }
+                      catch (e) { return {error: 'pattern not evaluable'}; }
+                      for (const c of candidates) if (!re.test(c)) return {value: c};
+                      return {error: 'no violating value constructible'};
+                    }""",
+                    [f["pattern"], [value, "12345", "abc", ""]],
+                )
+            except Exception:  # noqa: BLE001 - evaluation environment failure
+                chosen = {"error": "pattern not evaluable"}
+            if "value" not in (chosen or {}):
+                return {"field": name, "constraint": kind,
+                        "skipped": (chosen or {}).get("error", "pattern not evaluable")}
+            value = chosen["value"]
+
+        locator = form.locator(f"[name='{name}']").first
+        try:
+            if not await locator.count():
+                return None
+            await locator.fill(value, timeout=5000)
+        except Exception as exc:  # noqa: BLE001
+            return {"field": name, "constraint": kind, "error": f"fill failed: {exc}"}
+
+        segment = self._recorder.begin_segment()
+        try:
+            await form.locator("[type='submit']").first.click(timeout=5000)
+            await asyncio.sleep(0.4)
+        except Exception as exc:  # noqa: BLE001
+            self._recorder.end_segment()
+            return {"field": name, "constraint": kind, "probe_value": value,
+                    "error": f"submit failed: {exc}"}
+        self._recorder.end_segment()
+        exchanges = [e for e in self._recorder.segment_exchanges(segment)
+                     if e.classification == "first_party"]
+
+        validation_message = ""
+        try:  # a full-page form post may have navigated away from the surface
+            validation_message = await locator.evaluate("el => el.validationMessage") or ""
+        except Exception:  # noqa: BLE001
+            pass
+        try:  # restore a valid value so later submits stay attributable
+            await locator.fill(self._test_value(f) or "", timeout=3000)
+        except Exception:  # noqa: BLE001
+            pass
+
+        probe = {"field": name, "constraint": kind, "probe_value": value}
+        if not exchanges:
+            probe.update({"rejected_by": "html5",
+                          "validation_message": validation_message[:120]})
+            return probe
+        status = exchanges[-1].response_status
+        probe.update({
+            "rejected_by": "accepted" if (status is not None and status < 400) else "server",
+            "status": status,
+            "path": exchanges[-1].path,
+        })
+        return probe
+
     # -- persistence -----------------------------------------------------------------
 
     async def _persist_stage_fields(self, frame, visible_fields: list[dict]) -> None:
@@ -433,6 +570,19 @@ class FormExplorer:
                         conditional_dependencies={},
                     ))
                     known.add(f["name"])
+
+        # negative-probe results ride on the probed field's validation rules
+        for probe in record.negative_probes:
+            rows = (await self._session.execute(
+                select(FormField).where(
+                    FormField.workflow_id == frame.workflow_id,
+                    FormField.field_name == probe.get("field", ""),
+                )
+            )).scalars().all()
+            for row in rows:
+                rules = dict(row.validation_rules or {})
+                rules["negative_probe"] = probe
+                row.validation_rules = rules
         await self._session.flush()
 
     async def _field_names(self, workflow_id: uuid.UUID) -> list[str]:
