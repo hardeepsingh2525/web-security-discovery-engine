@@ -33,7 +33,7 @@
 
 ## Test status
 
-- Full suite **259/259, two consecutive green runs** (Docker Postgres required).
+- Full suite **269/269, two consecutive green runs** (Docker Postgres required); ruff + mypy clean (76 files).
 - `ruff check src tests` clean; `mypy src/wde` clean (75 files).
 
 ## Blockers

@@ -2,7 +2,7 @@
 
 Status legend: `NOT STARTED` → `IN PROGRESS` → `IMPLEMENTED` (code exists) → `VERIFIED` (acceptance criteria pass with evidence).
 
-**Test evidence (2026-12-06, post-roadmap refinements):** `pytest tests -q` → **259 passed, two consecutive green runs**; `ruff check src tests` clean; `mypy src/wde` clean (75 files, 0 errors). Tests run against per-run ephemeral databases (`wde_test_<uuid>`); the Docker Postgres server must be up (`docker compose up -d postgres`). Per-phase evidence in the phase sections below.
+**Test evidence (2026-12-06, AI brain D-049):** `pytest tests -q` → **269 passed, two consecutive green runs**; `ruff check src tests` clean; `mypy src/wde` clean (76 files, 0 errors). Tests run against per-run ephemeral databases (`wde_test_<uuid>`); the Docker Postgres server must be up (`docker compose up -d postgres`). Per-phase evidence in the phase sections below.
 
 ## Phase status
 
