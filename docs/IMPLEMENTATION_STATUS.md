@@ -2,7 +2,7 @@
 
 Status legend: `NOT STARTED` → `IN PROGRESS` → `IMPLEMENTED` (code exists) → `VERIFIED` (acceptance criteria pass with evidence).
 
-**Test evidence (2026-12-06, after Phase 10):** `pytest tests -q` → **245 passed** (unit+integration 192, acceptance+verification 53); `ruff check src tests` clean; `mypy src/wde` clean. Tests run against per-run ephemeral databases (`wde_test_<uuid>`); the Docker Postgres server must be up (`docker compose up -d postgres`). Per-phase evidence in the phase sections below.
+**Test evidence (2026-12-06, post-roadmap refinements):** `pytest tests -q` → **259 passed, two consecutive green runs**; `ruff check src tests` clean; `mypy src/wde` clean (75 files, 0 errors). Tests run against per-run ephemeral databases (`wde_test_<uuid>`); the Docker Postgres server must be up (`docker compose up -d postgres`). Per-phase evidence in the phase sections below.
 
 ## Phase status
 
@@ -22,7 +22,7 @@ Status legend: `NOT STARTED` → `IN PROGRESS` → `IMPLEMENTED` (code exists) �
 
 ## Post-roadmap refinements (2026-12-06, operator-approved items 1–4)
 
-**Test evidence:** full suite green (see CURRENT_TASK for the latest counts), ruff clean, mypy clean (75 files). Git history: one commit per item on top of the roadmap-complete checkpoint (`09e4840`).
+**Test evidence:** full suite **259 passed, two consecutive green runs** (15:22 / 15:27), `ruff check src tests` clean, `mypy src/wde` clean (75 files, 0 errors). Git history: one commit per item on top of the roadmap-complete checkpoint (`09e4840`).
 
 | Item | Status | Evidence |
 |---|---|---|

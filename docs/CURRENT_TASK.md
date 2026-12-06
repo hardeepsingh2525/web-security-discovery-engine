@@ -31,7 +31,7 @@
 
 ## Test status
 
-- Full suite green twice (final counts in the session report; Docker Postgres required).
+- Full suite **259/259, two consecutive green runs** (Docker Postgres required).
 - `ruff check src tests` clean; `mypy src/wde` clean (75 files).
 
 ## Blockers
