@@ -6,6 +6,8 @@
 
 ## Completed this session
 
+- **Docs closure (2026-12-07)**: stale Phase-0 open-item rows in `docs/IMPLEMENTATION_STATUS.md` closed with recorded resolutions (page-state fingerprint design → CLOSED D-032/D-046/D-048; `wde run/pause/resume` CLI → CLOSED Phase 4 + converge; Decision log → VERIFIED D-001…D-049; DOM summarization schema + master requirements → VERIFIED). The only remaining Phase-0 open row is "spike validated against real-world framework apps", deferred by design (KI-004).
+
 - **AI brain (D-049, three commits)** — Phase A: MCP `review_queue` / `task_exchanges` / `enqueue_task` over `wde/ai/driver.py` (reads are redacted; the write path creates dedup-keyed, PolicyGate-gated QUEUED tasks; executor honours AI value overrides); Phase B: `wde converge` + MCP `converge` with the checkable stopping condition (`CoverageEngine.convergence_state`) — plus two honest loop-termination fixes (proposed_task was persisted before being stamped; re-proposed findings never resolved); Phase C: `docs/AI_DRIVER.md` (the driving procedure + white-box cross-check).
 
 - **Git checkpoint** — commit `09e4840`: the verified roadmap-complete state (Phases 0–10, 245/245 tests). Four further commits, one per item. Local only; **not pushed** (remote `origin` exists — pushing awaits operator instruction).

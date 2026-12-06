@@ -293,7 +293,7 @@ Status legend: `NOT STARTED` → `IN PROGRESS` → `IMPLEMENTED` (code exists) �
 | Architecture review | VERIFIED | `ARCHITECTURE_REVIEW.md`, approved 2026-12-04 |
 | Spec corrections v1→v2 + approved amendments | VERIFIED | 28 + 25 edits applied; `docs/DECISIONS_LOG.md` D-001…D-024 |
 | Finalized architecture + DB design approved | VERIFIED | `docs/SYSTEM_ARCHITECTURE.md`, `docs/08_database_design.md`; D-025 Approved |
-| Decision log | IMPLEMENTED | D-001…D-027 incl. spike result D-026 |
+| Decision log | VERIFIED | append-only log maintained every phase: D-001…D-049 (last: D-049 AI-in-the-loop) |
 | Project structure + environment | VERIFIED | `pyproject.toml`, `src/wde/` packages, venv on Python 3.13.9, pinned deps installed, Chromium installed |
 | Configuration management | VERIFIED | `src/wde/engagement/config.py` — YAML/JSON, `${VAR}` interpolation, secret references, extra=forbid; 10 unit tests |
 | Logging with redaction | VERIFIED | `src/wde/logging_setup.py` — pattern redaction + crash-safe stdout logger; 3 unit tests |
@@ -307,17 +307,17 @@ Status legend: `NOT STARTED` → `IN PROGRESS` → `IMPLEMENTED` (code exists) �
 | AI provider abstraction | VERIFIED | `LLMAdapter` + Anthropic/OpenAI-compatible backends over httpx (TD-005), structured output with repair (TD-006), retries, `CostController` budget pause (D-008); 11 tests |
 | CLI foundation | VERIFIED | `wde engagement create/list/show/validate`, `db upgrade`, `selftest browser`, `spike identity`, `version` |
 | Element identity spike | VERIFIED | 3 schemes vs fixture; **`struct-ctx` selected** (D-026); reports in `docs/spike/` |
-| DOM summarization schema | IMPLEMENTED | `docs/DOM_SUMMARIZATION_SCHEMA.md` |
-| Master requirements | IMPLEMENTED | `docs/MASTER_REQUIREMENTS.md` |
+| DOM summarization schema | VERIFIED | `docs/DOM_SUMMARIZATION_SCHEMA.md`; enforced by `build_page_summary` (bounded 200 + omitted_count, tested) |
+| Master requirements | VERIFIED | `docs/MASTER_REQUIREMENTS.md`; requirement traceability table below |
 | Testing framework | VERIFIED | pytest + pytest-asyncio, Docker Postgres, fixture app server; 60 tests |
 
 ## Phase 0 open items (reported, not silently skipped)
 
 | Item | Status | Note |
 |---|---|---|
-| Page state fingerprint design (`pages.state_fingerprint` algorithm) | NOT STARTED | Element identity is solved (D-026); the *page-state* equivalence algorithm is a separate design task deferred to the start of Phase 2 (it needs branch-combination data to design against). Schema columns and unique constraint already exist. |
+| Page state fingerprint design (`pages.state_fingerprint` algorithm) | CLOSED (Phase 2, D-032) | state = route (path+fragment) + DOM-sourced identity set; validated in `tests/unit/test_state_fingerprint.py` + integration; scan-mode normalization added in Phase 10 (D-046) and refined to DOM-source identities post-roadmap (D-048). |
 | mypy static typing | CLOSED (Phase 10) | mypy configured and enforced: `mypy src/wde` → 0 errors across 73 files (was 98 errors at first run in Phase 10; all fixed, no `# type: ignore` suppressions added). |
-| `wde run` / pause / resume CLI commands | NOT STARTED | These are Phase 1+ (orchestrator loop). Phase 0 scope was foundation only; the DB control-state fields and checkpoint infrastructure exist and are tested. |
+| `wde run` / pause / resume CLI commands | CLOSED (Phase 4) | `wde run/pause/resume/stop/status` wired to the orchestrator and control flags; `wde converge` added post-roadmap (D-049). |
 | Spike validated against real-world framework apps | DEFERRED by design | Fixture validation satisfies the Phase 0 criterion; real-app identity validation is part of Phase 2 acceptance (KI-004 keeps identity probabilistic permanently). |
 
 ## Discovery problem traceability (plan.md §2, P01–P18)
