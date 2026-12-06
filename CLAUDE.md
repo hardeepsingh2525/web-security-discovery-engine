@@ -42,7 +42,7 @@ Until those exist, `plan.md` is the single source of truth.
 
 ## Current state (as of 2026-12-06)
 
-- Specification and architecture approved; **all roadmap phases (0–10) IMPLEMENTED** (see `docs/IMPLEMENTATION_STATUS.md`).
+- Specification and architecture approved; **all roadmap phases (0–10) IMPLEMENTED**, plus post-roadmap refinements: auditor keyboard-traversal pass, fingerprint scan-mode normalization, negative-value probing (D-047), MCP server (`wde-mcp`, D-040 condition satisfied). Git: local `main`, one commit per feature on top of the roadmap checkpoint `09e4840`; not pushed. Deferred register: `docs/CURRENT_TASK.md`.
 - Element identity spike complete: **`struct-ctx` scheme selected** (D-026), reports in `docs/spike/`.
 - Authoritative docs now exist: `docs/MASTER_REQUIREMENTS.md`, `docs/SYSTEM_ARCHITECTURE.md`, `docs/08_database_design.md`, `docs/DOM_SUMMARIZATION_SCHEMA.md`, plus `docs/spike/identity_spike_report.md`.
 - Environment: Python 3.13 venv (`.venv`), PostgreSQL 15 via `docker compose up -d postgres` (port 5433), `wde` CLI (`src/wde/cli/app.py`), Alembic migration `0001` applied.

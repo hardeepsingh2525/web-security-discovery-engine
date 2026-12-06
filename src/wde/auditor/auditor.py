@@ -214,7 +214,11 @@ class DiscoveryAuditor:
     # -- comparison -----------------------------------------------------------
 
     NON_ACTIONABLE_TAGS = frozenset(
-        {"section", "form", "label", "nav", "header", "footer", "main", "aside", "body", "html", "table"}
+        {"section", "form", "label", "nav", "header", "footer", "main", "aside", "body", "html", "table",
+         # containers that can RECEIVE focus but are not themselves controls:
+         # the iframe's contents are a separate exploration surface (frame
+         # observability), and dialog/object/embed are structural surfaces
+         "iframe", "dialog", "object", "embed"}
     )
 
     def _diff(self, report: AuditReport, expected: dict[str, dict],

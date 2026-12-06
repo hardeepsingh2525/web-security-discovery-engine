@@ -1,52 +1,46 @@
 # Current Task
 
 **Last updated:** 2026-12-06
-**Current phase:** Phase 10 IMPLEMENTED — the implementation roadmap (plan.md §16, Phases 0–10) is complete. Awaiting operator review of the Phase 10 report.
-**Current objective:** Operator approval of Phase 10. There are no further roadmap phases; post-roadmap work is optional refinement (see "Open items after the roadmap").
+**Current phase:** Post-roadmap refinements 1–4 IMPLEMENTED (operator-approved). Roadmap Phases 0–10 remain complete. Awaiting operator review.
+**Current objective:** Operator approval of this session's report. The deferred-for-later register below is the standing backlog — nothing else is owed.
 
-## Completed this session (Phase 10)
+## Completed this session
 
-- **Static typing gate** (open since Phase 0): mypy configured in `pyproject.toml`; `mypy src/wde` → **0 errors across 73 files** (98 errors at first run; all fixed without `# type: ignore` suppressions — executor narrowing done structurally, `FilePayload`/`Locator` typing, `_Any` dict annotations). `ruff check src tests` clean.
-- **Per-run ephemeral test databases (KI-009 closed)**: every pytest session creates `wde_test_<uuid>`, applies Alembic `0001`, drops it at session end. The suite never touches the dev database; concurrent suite runs are isolated.
-- **Retry backoff (KI-018 mitigated)**: `CoverageEngine.requeue_failed` → `TaskRepository.defer()` requeues FAILED tasks at priority +100 with an audited reason — cascade retries sink below fresh work.
-- **Concurrency control**: the orchestrator refuses to start while control state is RUNNING unless `resume=True`.
-- **Opt-in keyboard / command-palette exploration (G3/D-014)**: `exploration.keyboard_exploration` (default off) → one page-scoped `key_sweep` task per role surface; executor runs a bounded Tab sweep (≤15 steps) + Ctrl+K palette probe and records the summary in the disposition; risk class read-only. **Honest finding:** the flag existed in the config schema but was never consumed — the producer was missing until this phase; closed with an end-to-end acceptance test.
-- **Proxy verification (KI-011 closed for plain HTTP)**: `tests/fixtures/proxy.py` recording forward proxy; the acceptance test proves GET navigation, POST login and sub-resources traverse the configured upstream and the recorder classifies the proxied POST `first_party`. CONNECT/TLS interception remains unverified against a real Burp upstream.
-- **Phase 10 acceptance suite** (`tests/acceptance/test_phase10_acceptance.py`, 6 tests) + `test_proxy_verification.py` (1 test): browser-failure ledger consistency, prod-profile BLOCKED, pipeline against a second structurally different app (hash-routed client-rendered spike fixture), session isolation (`wde_sid` per context), 3-batch pause/resume chain + final drain, keyboard exploration, proxy traversal.
-- **Docs**: D-046, KNOWN_ISSUES updates (KI-009 CLOSED, KI-011 CLOSED with residual, KI-018 MITIGATED), IMPLEMENTATION_STATUS Phase 10 section (+ Phase 0 open-item closure, Phase 1 proxy row, G3 row), CLAUDE.md, this file.
+- **Git checkpoint** — commit `09e4840`: the verified roadmap-complete state (Phases 0–10, 245/245 tests). Four further commits, one per item. Local only; **not pushed** (remote `origin` exists — pushing awaits operator instruction).
+- **Item 1 — Auditor keyboard-traversal pass (KI-005/023, D-048)**: sixth audit pass; bounded Tab sweep + Ctrl/Cmd+K palette probe; shared implementation with the executor's `key_sweep` op (`src/wde/exploration/keyboard.py`). Read-only. Detects keyboard-only controls and keyboard-invoked overlays; findings propose tasks like every other pass (TD-011 unchanged). Fixture gained `/palette`. Tests: detection + proposal, zero false positives on a fully-recorded surface, executor refactor behavior-identical.
+- **Item 2 — Fingerprint scan-mode normalization (KI-017/027, D-048)**: fingerprints computed from the DOM-sourced identity set → dom-only and full scans of the same surface converge to one `pages` row. `fingerprint_of` now reuses the scan's own fingerprint. Recorded trade-off: a11y-only-element-only changes no longer create a new state (the a11y audit pass still detects them); role-state variance remains genuine state difference.
+- **Item 3 — Negative-value probing (KI-020, D-047)**: bounded probes (≤2/form, opt-in `test_data.negative_probing` + PolicyGate Category-2 gate) record `rejected_by: html5 | server | accepted` per constrained field on `validation_rules`; "accepted" = declared constraint the server does NOT enforce (the pentest-relevant finding). Pattern candidates verified under HTML5 anchoring semantics in-page; all other fields get valid test values. Flag-off forms record an explicit "unprobed" note. Fixture gained `/validation`.
+- **Item 4 — MCP server (D-040)**: `src/wde/mcp_server.py`, console script `wde-mcp`. Twelve thin tools over the CLI's own services (engagement list/show/validate/create, run status/start/control/resume, report show/export, api inventory, evidence list). Zero business logic; PolicyGate non-bypassable (run tools → Orchestrator); optional `[mcp]` extra with lazy import; tool surface pinned by drift tests; live tool-call integration tests; stdio protocol smoke-verified.
+- **Docs**: D-047 + D-048, KNOWN_ISSUES status updates (KI-005/KI-023 REDUCED, KI-017 CLOSED, KI-020 CLOSED), IMPLEMENTATION_STATUS post-roadmap section, README, this file.
+
+## Deferred for later (the standing register — nothing owed)
+
+| Item | Trigger to pick it up |
+|---|---|
+| KI-001: CDP initiator confirmation (attribution evidence) | Real engagements show wrong UI→API attributions in reports |
+| KI-014: per-node a11y matching (`backendDOMNodeId`) | Audits keep producing a11y over-match false positives |
+| KI-021: form-less surface grouping (field-density heuristics) | A real framework-heavy app shows missing form records |
+| KI-022: autocomplete marker extensions | Real apps surface slow/non-standard typeaheads |
+| KI-028: per-role isolated test data | Multi-role runs on shared-state apps show cross-role interference |
+| KI-015: persist nested-container exploration records | Operators query container history across runs (needs schema refinement proposal) |
+| KI-029: per-section Excel sheets | Operator demand for detailed non-JSON exports |
+| KI-019: LLM planner wiring (D-021 constraints already in place) | Operator wants AI-assisted ambiguity reasoning and supplies API keys; adds engagement cost |
+| KI-004 / KI-013 | Permanent platform limits — accept, no action |
+| §17 scenario 29 fixture (bot detection) | Before first engagement against a bot-detecting target |
+| Proxy TLS/CONNECT interception (KI-011 residual) | First engagement with a real Burp upstream on HTTPS |
 
 ## Test status
 
-- `pytest tests -q` → **245 passed**, two consecutive green runs (Docker Postgres required; per-run ephemeral DBs).
-- `ruff check src tests` clean.
-- `mypy src/wde` clean (0 errors, 73 files).
-
-## Known disclosures after Phase 10
-
-1. **Proxy residual (KI-011)**: plain-HTTP proxy traversal verified end-to-end; TLS interception (CONNECT) is piped opaquely by the fixture and remains unverified against a real Burp upstream — verify during the first real engagement.
-2. **KI-017 / KI-027 (medium)**: page-state fingerprints vary by scan mode and by role-differentiated surface; extra `pages` rows per role-state. Comparison mitigates via engagement-level role ledgers; normalization remains a future refinement.
-3. **KI-019 (low)**: LLM planner not wired (deterministic-only planning; conservative dispositions for genuinely ambiguous ops).
-4. **KI-020/021/022 (low-medium)**: no negative-value validation probing; form-less surfaces not detected as forms; autocomplete capture bounded by settle window/markers.
-5. **KI-023 (medium)**: auditor pass diversity bounds the "easy-to-miss" class (shared blindness with discovery, KI-005).
-6. **KI-025/026**: correlation confidence can mis-attribute on obfuscated/coincidental naming; once-only background requests can enter the inventory.
-7. **KI-014 (medium)**: a11y name-matching may over-match distinct same-named controls; identities stay distinct via struct-ctx.
-8. **MCP/AI-assistant interface (D-040)**: deliberately not built; all capabilities are framework-agnostic service functions, so a future MCP server is a thin adapter.
+- Full suite green twice (final counts in the session report; Docker Postgres required).
+- `ruff check src tests` clean; `mypy src/wde` clean (75 files).
 
 ## Blockers
 
 - None.
 
-## Next steps (post-roadmap, all optional and requiring operator direction)
-
-1. **Git checkpoint** — the project is not under version control; committing the completed roadmap state is recommended before any further change.
-2. First real-engagement calibration (KI-007): WAF/SSO/iframe/bot-detection behavior on a client application.
-3. Refinements with recorded rationale in KNOWN_ISSUES: KI-017/027 fingerprint normalization, KI-014 per-node a11y matching, KI-020 negative validation probing (Category 2 policy work), KI-025/026 correlation signals.
-4. MCP server build (D-040) when the first consumer exists.
-5. §17 scenario coverage beyond the fixture: 28 (iframes) and 29 (bot detection) are exercised partially (iframe page exists; bot detection has no fixture).
-
 ## Handover notes for the next session
 
-- Read `CLAUDE.md` first, then `docs/DECISIONS_LOG.md` (D-046 new), `docs/IMPLEMENTATION_STATUS.md`, then this file.
-- Keyboard exploration is opt-in: set `exploration.keyboard_exploration: true` in the engagement spec; sweeps are page-scoped (`key_sweep:{role}:{fingerprint}` dedup).
-- Test databases are ephemeral per run; do not point `WDE_DATABASE_URL` at the dev DB from tests.
-- Do not treat the roadmap completion as a completion claim about any real client application — coverage reports are status-derived and honest by construction (AC5).
+- Read `CLAUDE.md` first, then `docs/DECISIONS_LOG.md` (D-047, D-048 new), `docs/IMPLEMENTATION_STATUS.md`, then this file.
+- Git: work continues on `main`; push only on operator instruction (`origin` = github.com/hardeepsingh2525/web-security-discovery-engine).
+- MCP: `pip install -e '.[mcp]'` then `wde-mcp`; tools are read-mostly — run tools execute the PolicyGate-gated orchestrator exactly like the CLI.
+- Negative probing: default OFF; enable via `test_data.negative_probing: true` in the engagement spec (lower-env profile still required for the probe submits; prod default-denies).

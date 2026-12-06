@@ -6,7 +6,7 @@ AI-powered, application-agnostic web application **discovery** engine: explores 
 
 ## Status
 
-**Implementation roadmap complete (Phases 0–10)** — see `docs/IMPLEMENTATION_STATUS.md`. Test evidence: 245/245 tests, ruff clean, mypy clean. Specification: `plan.md`. Architecture: `docs/SYSTEM_ARCHITECTURE.md`. Database: `docs/08_database_design.md`. Decisions: `docs/DECISIONS_LOG.md`. Open limitations: `docs/KNOWN_ISSUES.md`.
+**Implementation roadmap complete (Phases 0–10) + post-roadmap refinements** (auditor keyboard pass, fingerprint normalization, negative-value probing, MCP server) — see `docs/IMPLEMENTATION_STATUS.md`. ruff clean, mypy clean. Run `wde-mcp` to expose the engine to MCP clients. Specification: `plan.md`. Architecture: `docs/SYSTEM_ARCHITECTURE.md`. Database: `docs/08_database_design.md`. Decisions: `docs/DECISIONS_LOG.md`. Open limitations: `docs/KNOWN_ISSUES.md`.
 
 ## Quick start
 
@@ -26,6 +26,8 @@ cp .env.example .env               # set WDE_DATABASE_URL (and credentials/keys 
 # verify the environment
 .venv/bin/wde selftest browser     # Chromium launches and navigates
 .venv/bin/wde spike identity       # element-identity spike (Phase 0 acceptance)
+.venv/pip install -e '.[mcp]'      # optional: MCP adapter
+.venv/bin/wde-mcp                  # MCP stdio server (12 tools)
 ```
 
 Run tests: `.venv/bin/python -m pytest tests -q` (unit tests run without Docker; integration/acceptance tests need the Postgres container up — each run creates its own ephemeral `wde_test_<uuid>` database and drops it afterwards).

@@ -20,6 +20,20 @@ Status legend: `NOT STARTED` → `IN PROGRESS` → `IMPLEMENTED` (code exists) �
 | 9 | Coverage, reporting and CLI inspection | **IMPLEMENTED** (2026-12-06, evidence below) |
 | 10 | Hardening and validation | **IMPLEMENTED** (2026-12-06, evidence below) |
 
+## Post-roadmap refinements (2026-12-06, operator-approved items 1–4)
+
+**Test evidence:** full suite green (see CURRENT_TASK for the latest counts), ruff clean, mypy clean (75 files). Git history: one commit per item on top of the roadmap-complete checkpoint (`09e4840`).
+
+| Item | Status | Evidence |
+|---|---|---|
+| Git checkpoint | DONE | commit `09e4840` — the verified 245/245 roadmap-complete state (local; not pushed) |
+| Auditor keyboard-traversal pass (KI-005/023) | VERIFIED | sixth audit pass in `auditor.py` + shared `wde/exploration/keyboard.py` (one implementation for the executor's `key_sweep` op and the auditor); fixture `/palette` page; tests: palette control detected + proposed task, zero false positives on a fully-recorded surface, executor refactor behavior-identical |
+| Fingerprint scan-mode normalization (KI-017/027) | VERIFIED | `DiscoveryEngine.scan` fingerprints from the DOM-sourced identity set; `fingerprint_of` reuses the scan's fingerprint; test: dom-only and full scans → same fingerprint → one pages row; fingerprint-sensitive suites green |
+| Negative-value probing (KI-020, D-047) | VERIFIED | `FormExplorer` probes (max 2/form) record `rejected_by: html5 / server / accepted` on `validation_rules`; dual-gated (config flag + PolicyGate Category 2); pattern candidates verified under HTML5 anchoring semantics; fixture `/validation` (server-enforced range 422, unenforced pattern 201, html5-blocked); 3 integration tests |
+| MCP server (D-040) | VERIFIED | `src/wde/mcp_server.py`: 12 thin tools over the CLI's own services; PolicyGate non-bypassable (run tools → Orchestrator); optional `[mcp]` extra, lazy import; tool-surface drift pinned vs CLI registry; live tool-call integration tests; stdio protocol smoke-verified (initialize + tools/list) |
+
+**Deferred for later (recorded in `docs/CURRENT_TASK.md`):** KI-001 (CDP initiator confirmation), KI-014 (per-node a11y matching), KI-021 (form-less forms), KI-022 (autocomplete markers), KI-028 (per-role isolated test data), KI-015 (container persistence), KI-029 (richer Excel sheets), KI-019 (LLM planner — needs operator API keys + intent), KI-004/KI-013 (permanent platform limits), §17 scenario 29 (bot-detection fixture).
+
 ## Phase 10 work items (2026-12-06)
 
 **Test evidence:** full suite **245 passed** (unit+integration 192 / acceptance+verification 53), `ruff check src tests` clean, **`mypy src/wde` clean (73 files, 0 errors — newly enforced)**, two consecutive green runs. Phase 10 acceptance in `tests/acceptance/test_phase10_acceptance.py` (6 tests) + `tests/acceptance/test_proxy_verification.py` (1 test).
