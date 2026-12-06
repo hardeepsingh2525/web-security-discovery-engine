@@ -25,7 +25,7 @@ EXPECTED_TOOLS = {
     "engagement_list", "engagement_show", "engagement_validate", "engagement_create",
     "run_status", "run_start", "run_control", "run_resume",
     "report_show", "report_export", "api_inventory", "evidence_list",
-    "review_queue", "task_exchanges", "enqueue_task",
+    "review_queue", "task_exchanges", "enqueue_task", "converge",
 }
 
 

@@ -224,6 +224,30 @@ def resume(engagement_id: str, max_tasks: int = typer.Option(None, "--max-tasks"
         console.print(f"note: {note}")
 
 
+@app.command("converge")
+def converge(engagement_id: str,
+             max_rounds: int = typer.Option(3, "--max-rounds", help="Loop cap (D-049)")) -> None:
+    """Run engine+auditor rounds until the checkable stopping condition holds:
+    no open tasks, no open audit findings, and a full round that changed
+    nothing. Residual NEEDS_REVIEW/FAILED/BLOCKED items are named, never
+    silently accepted as covered."""
+
+    async def _converge() -> dict:
+        configure_logging(json_mode=True)
+        from wde.orchestrator import run_to_convergence
+
+        return await run_to_convergence(uuid.UUID(engagement_id), max_rounds=max_rounds)
+
+    result = _run(_converge())
+    for r in result["rounds"]:
+        console.print(f"round {r['round']}: executed={r['executed']} "
+                      f"enqueued={r['tasks_enqueued']} open={r['state']['open_tasks']} "
+                      f"audit_open={r['state']['open_audit_findings']}")
+    console.print(f"converged={result['converged']} "
+                  f"review_items(residual)={result['final_state']['review_items']}")
+    console.print("residuals: wde report show gaps --engagement <id>")
+
+
 def _set_control(engagement_id: str, control_state: str) -> None:
     async def _set():
         engine = create_engine()

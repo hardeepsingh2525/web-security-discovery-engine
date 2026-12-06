@@ -204,8 +204,12 @@ class DiscoveryAuditor:
         self._diff(report, expected, kb_scan.elements, PASS_KEYBOARD)
         self._diff_focused(report, expected, kb_scan.elements, probe.focused)
 
-        await self._persist(handle.page, page_id, report)
+        # propose BEFORE persisting: the proposal stamps proposed_task onto the
+        # finding discrepancies, and the AuditResult rows must serialize WITH it
+        # (otherwise the finding can never be resolved as task_created and the
+        # D-049 convergence loop can never terminate)
         report.tasks_created = await self._propose_tasks(report)
+        await self._persist(handle.page, page_id, report)
         log.info("audit.completed", page=str(page_id), findings=len(report.findings),
                  tasks=len(report.tasks_created),
                  passes={k: v for k, v in report.passes.items()})

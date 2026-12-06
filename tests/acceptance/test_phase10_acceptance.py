@@ -324,3 +324,32 @@ async def test_keyboard_exploration_flag_enqueues_and_executes_key_sweep(
     dispositions = [(e.payload or {}).get("disposition", "") for e in events]
     assert any("key sweep" in d for d in dispositions), \
         f"disposition missing sweep summary: {dispositions}"
+
+
+# --- D-049 convergence loop ----------------------------------------------------
+
+
+async def test_convergence_loop_reaches_checkable_stopping_condition(
+        db_session, session_factory, make_engagement, app_server, monkeypatch) -> None:
+    """The convergence loop drives engine+auditor rounds to the checkable
+    condition (no open tasks, no open audit findings) and names residuals."""
+    from wde.coverage.engine import CoverageEngine
+    from wde.orchestrator import run_to_convergence
+
+    monkeypatch.setenv("WDE_TEST_ADMIN_USERNAME", "testuser")
+    monkeypatch.setenv("WDE_TEST_ADMIN_PASSWORD", "testpass")
+    record = await make_engagement(target_url=app_server.base_url)
+    await db_session.commit()
+
+    result = await run_to_convergence(record.id, max_rounds=2,
+                                      evidence_root="./.test-evidence")
+    assert result["rounds"], "no rounds ran"
+    assert result["converged"] is True, f"final state: {result['final_state']}"
+    assert result["final_state"]["open_tasks"] == 0
+    assert result["final_state"]["open_audit_findings"] == 0
+    # residuals are named, never hidden
+    assert isinstance(result["final_state"]["review_items"], int)
+
+    # the stopping condition is verifiable against the ledger directly
+    state = await CoverageEngine(db_session, record.id).convergence_state()
+    assert state["converged"] is True

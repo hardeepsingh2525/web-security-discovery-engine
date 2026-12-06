@@ -377,6 +377,22 @@ def build_server() -> Any:
         except Exception as exc:  # noqa: BLE001
             return _tool_error(exc)
 
+    @server.tool()
+    async def converge(engagement_id: str, max_rounds: int = 3) -> str:
+        """Drive engine+auditor rounds until the CHECKABLE stopping condition:
+        no open tasks, no open audit findings, and a full round that produced
+        nothing new. Never terminates on judgment; residual NEEDS_REVIEW /
+        FAILED / BLOCKED items are named (gaps report) for the brain to resolve
+        via review_queue + enqueue_task between rounds."""
+        try:
+            from wde.orchestrator import run_to_convergence
+
+            result = await run_to_convergence(uuid.UUID(engagement_id),
+                                              max_rounds=max(1, min(int(max_rounds), 10)))
+            return _serialize(result)
+        except Exception as exc:  # noqa: BLE001
+            return _tool_error(exc)
+
     return server
 
 

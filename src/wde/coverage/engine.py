@@ -19,7 +19,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wde.logging_setup import get_logger
@@ -194,7 +194,7 @@ class CoverageEngine:
         Proposers create DISCOVERED tasks with ``<op>:<source>:...`` dedup keys;
         the CoverageEngine disposes — only it transitions them to QUEUED
         (TD-011). Used by the auditor (H3) and by AI requests (D-049)."""
-        from wde.state.models import ExplorationTask
+        from wde.state.models import AuditResult, ExplorationTask
 
         rows = (await self._session.execute(
             select(ExplorationTask).where(
@@ -207,7 +207,92 @@ class CoverageEngine:
         for row in rows:
             await self._tasks.transition(row.id, "QUEUED", reason=f"{source} proposal accepted")
             queued.append(row.id)
+            if source == "audit":
+                # the finding has been handed to the queue: mark it resolved as
+                # task_created (the auditor records proposed_task on the
+                # discrepancy) so convergence accounting doesn't double-count it
+                await self._session.execute(
+                    update(AuditResult)
+                    .where(
+                        AuditResult.discrepancy["proposed_task"].astext == str(row.id),
+                        AuditResult.resolution_status == "pending_proposal",
+                    )
+                    .values(resolution_status="task_created")
+                )
+        if source == "audit":
+            # proposals whose tasks already progressed past DISCOVERED (verified,
+            # failed, blocked...) have been handled: their re-proposed findings
+            # resolve as task_created too — otherwise every audit round re-files
+            # the same finding and the loop can never converge
+            from sqlalchemy import Text, cast
+
+            await self._session.execute(
+                update(AuditResult)
+                .where(
+                    AuditResult.discrepancy["proposed_task"].astext.in_(
+                        select(cast(ExplorationTask.id, Text)).where(
+                            ExplorationTask.engagement_id == self._engagement_id,
+                            ExplorationTask.execution_status != "DISCOVERED",
+                        )),
+                    AuditResult.resolution_status == "pending_proposal",
+                )
+                .values(resolution_status="task_created")
+            )
         return queued
+
+    async def convergence_state(self) -> dict:
+        """D-049: the checkable stopping condition for the AI-driven loop.
+
+        ``converged`` is TRUE only when no task is open (DISCOVERED / QUEUED /
+        IN_PROGRESS / SUSPECT) AND no audit finding is unresolved. Terminal
+        NEEDS_REVIEW / FAILED / BLOCKED tasks do NOT block convergence — they
+        are named residuals; the gaps report carries them.
+        """
+        from wde.state.models import ApplicationNode, AuditResult, ExplorationTask, Page
+
+        counts = dict((await self._session.execute(
+            select(ExplorationTask.execution_status, func.count(ExplorationTask.id))
+            .where(ExplorationTask.engagement_id == self._engagement_id)
+            .group_by(ExplorationTask.execution_status)
+        )).all())
+        open_statuses = {"DISCOVERED", "QUEUED", "IN_PROGRESS", "SUSPECT"}
+        open_tasks = sum(n for s, n in counts.items() if s in open_statuses)
+        review_statuses = {"NEEDS_REVIEW", "FAILED", "BLOCKED"}
+        review_items = sum(n for s, n in counts.items() if s in review_statuses)
+
+        open_audits = (await self._session.execute(
+            select(func.count(AuditResult.id))
+            .join(Page, AuditResult.page_id == Page.id)
+            .join(ApplicationNode, Page.application_node_id == ApplicationNode.id)
+            .where(ApplicationNode.engagement_id == self._engagement_id,
+                   AuditResult.resolution_status.in_(["open", "pending_proposal"]),
+                   # informational findings (live mutations) are observations of
+                   # dynamic surfaces, not actionable work: they are named
+                   # residuals, not convergence blockers (D-049)
+                   AuditResult.severity != "info",
+            )
+        )).scalar_one()
+        informational = (await self._session.execute(
+            select(func.count(AuditResult.id))
+            .join(Page, AuditResult.page_id == Page.id)
+            .join(ApplicationNode, Page.application_node_id == ApplicationNode.id)
+            .where(ApplicationNode.engagement_id == self._engagement_id,
+                   AuditResult.resolution_status.in_(["open", "pending_proposal"]),
+                   AuditResult.severity == "info",
+            )
+        )).scalar_one()
+
+        return {
+            "task_status_counts": counts,
+            "open_tasks": open_tasks,
+            "open_audit_findings": int(open_audits),
+            "informational_findings": int(informational),
+            "review_items": review_items,
+            "converged": open_tasks == 0 and int(open_audits) == 0,
+            "stopping_condition": "no open tasks AND no actionable open audit "
+                                  "findings; review items and informational "
+                                  "findings are named residuals (gaps report)",
+        }
 
     async def engagement_summary(self) -> dict:
 

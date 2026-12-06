@@ -690,3 +690,52 @@ def _count(summary: RunSummary, status: str) -> None:
         summary.blocked += 1
     elif status == "FAILED":
         summary.failed += 1
+
+
+async def run_to_convergence(engagement_id: uuid.UUID, *,
+                             max_rounds: int = 3,
+                             evidence_root: str = "./evidence") -> dict:
+    """D-049 convergence loop: drive engine+auditor rounds until the CHECKABLE
+    stopping condition holds — no open tasks, no open audit findings, and a
+    full round that produced no executed work and no new tasks. The AI brain
+    participates BETWEEN rounds (review_queue → enqueue_task); this loop never
+    terminates on judgment, only on the ledger's state or the round cap.
+
+    Residual NEEDS_REVIEW / FAILED / BLOCKED tasks are named in the returned
+    state (and the gaps report), never silently accepted as 'covered'.
+    """
+    from wde.coverage.engine import CoverageEngine
+    from wde.state.db import create_engine, create_session_factory
+
+    rounds: list[dict] = []
+    engine = create_engine()
+    try:
+        factory = create_session_factory(engine)
+        for round_index in range(1, max_rounds + 1):
+            summary = await Orchestrator(factory, engagement_id,
+                                         evidence_root=evidence_root).run()
+            async with factory() as session:
+                state = await CoverageEngine(session, engagement_id).convergence_state()
+            rounds.append({
+                "round": round_index,
+                "executed": summary.executed,
+                "tasks_enqueued": summary.tasks_enqueued,
+                "audit_rounds": summary.audit_rounds,
+                "notes": summary.notes,
+                "state": state,
+            })
+            if state["converged"] and summary.executed == 0 and summary.tasks_enqueued == 0:
+                break  # a full round changed nothing: converged
+        async with factory() as session:
+            final_state = await CoverageEngine(session, engagement_id).convergence_state()
+    finally:
+        await engine.dispose()
+
+    return {
+        "engagement_id": str(engagement_id),
+        "rounds": rounds,
+        "converged": final_state["converged"],
+        "final_state": final_state,
+        "residual_note": "review items are named in the gaps report; the AI brain "
+                         "resolves them between rounds via enqueue_task (D-049)",
+    }
