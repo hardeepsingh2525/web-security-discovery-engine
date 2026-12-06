@@ -1,170 +1,251 @@
 # iExplorer — web-discovery-engine
 
-An AI-powered, application-agnostic **web application discovery engine**. It explores a web application through a real browser (Playwright), maps the complete UI hierarchy, captures and correlates the API traffic each action generates, and produces an **evidence-based inventory** used as the baseline for penetration testing.
-
-> **CLI-only. No dashboard. NOT a vulnerability scanner** — it finds and documents what an application exposes and how it behaves; it never labels anything "vulnerable".
+> **CLI-only. Not a vulnerability scanner.** It explores a web application through a real browser, records everything it finds with evidence, and produces an inventory used as the baseline for penetration testing. It never says "vulnerable" — it says "here is what exists, here is the proof, here is what I could not reach."
 
 ---
 
-## 1. What is this tool and what does it do?
+## 1. What is this tool and how does it work?
 
-Think of it as a **systematic explorer + evidence collector** for web applications.
+**In one sentence:** you give it a URL and login credentials; it logs in like a user, clicks/fills/opens every control it can find — including hidden ones — records what each action did to the server, and gives you a complete, evidence-backed map of the application.
 
-Given a URL and (optionally) login roles, it:
+### What happens behind the scenes
 
-1. **Logs in** with each configured role (separate browser context per role).
-2. **Maps every screen** — including content that needs scrolling, modals, tabs, dropdowns, hover menus, keyboard-only overlays (command palettes), and dynamically inserted controls.
-3. **Uses every safe control** — clicks buttons, fills forms (including multi-stage wizards and conditional fields), selects options, uploads test files, drags in drop zones — and records what happened.
-4. **Captures the API traffic** each action generates, and correlates which click caused which request.
-5. **Probes form validation** (optional): submits deliberately-invalid values to see whether the declared rule is enforced by the browser, the server, or not at all.
-6. **Re-checks itself** — an independent auditor pass re-scans pages (fresh timing, accessibility tree, bottom-of-page, live mutations, keyboard traversal) to catch controls the first pass missed.
-7. **Produces reports**: application hierarchy, functionality inventory, API inventory, forms inventory, business-logic/workflow map, coverage report, gaps report ("what couldn't be reached and why"), LLM cost report, evidence manifest.
+```
+your config (target + roles + rules)
+        │
+        ▼
+1. LOG IN ── one browser context per role, using selectors YOU provide
+2. DISCOVER ── scan the page with 4 "senses":
+       DOM scan · browser accessibility tree · event listeners · (optional) vision AI
+3. SCROLL ── full page: lazy-load, infinite scroll, virtualized lists, pagination
+4. QUEUE ── every control found becomes a TASK in a PostgreSQL ledger
+5. ACT ── each task is executed (click/fill/select/upload/…)
+       but ONLY if the safety policy (PolicyGate) allows it
+6. RECORD ── while acting, every API request/response is captured,
+       attributed to the action that caused it, and stored as hashed files
+7. RECURSE ── a click opens a modal? The modal's controls become new tasks.
+       A tab, a dropdown, a keyboard-only palette? Same — new tasks, automatically.
+8. AUDIT ── an independent pass re-scans every page (new timing, accessibility,
+       bottom-of-page, live changes, keyboard sweep) to catch anything missed
+9. REPORT ── coverage is COMPUTED from the ledger, never claimed:
+       done / not-done / blocked / needs-human-review, with named gaps
+```
 
-Everything it reports is backed by stored evidence (request/response bodies kept as hashed files). Coverage claims are status-derived: a page is `complete` or `partial` — the tool is built so it **cannot** claim "100%" it can't prove.
+The engine is **pure code — no AI in the loop by default**. That is deliberate: code cannot get bored, skip steps, or declare victory early. It finishes only when the task queue is empty, and nothing can leave the queue without a recorded outcome.
 
-## 2. What problem does it solve, and how?
+### The technology
 
-**The problem:** before pentesting (or auditing) a web app, someone must map what exists. Doing this manually or by asking an AI to "click around" is slow, incomplete and unverifiable:
+| Part | Technology | What it does |
+|---|---|---|
+| Browser automation | Python + Playwright (Chromium) | logs in, clicks, fills, scrolls — like a real user |
+| The ledger | PostgreSQL (22 tables) | remembers every element, task, outcome, finding — survives restarts |
+| Evidence store | sha256-addressed files on disk | stores actual request/response bodies, integrity-checkable |
+| Safety | PolicyGate (code, not judgment) | classifies every action's risk and decides if it may run |
+| Reports | JSON (canonical) + CSV/HTML/XLSX | the inventories you read |
+| AI connection | MCP server (`wde-mcp`, optional) | lets an AI assistant read results and request follow-up work |
 
-| Manual / ad-hoc recon fails at… | How this tool handles it |
-|---|---|
-| Controls hidden behind modals, tabs, hover menus, keyboard shortcuts | Recursive exploration + hover/focus/keyboard passes |
-| "It's in the JS bundle so it must exist" assumptions | UI-first discovery: elements are found in the live page, not from source |
-| Only seeing the first viewport | Scrolling engine: lazy-load, infinite scroll, virtualized lists, nested scroll containers, pagination |
-| Forgetting what was already clicked / revisiting | Persistent ledger in PostgreSQL: every element is a task with a status and recorded evidence |
-| "I think I covered everything" | Coverage is **computed** from the ledger + an independent auditor re-check; gaps are reported explicitly |
-| Not knowing which API call a button triggered | Every action runs in a recording segment; requests are attributed with confidence scores |
-| Repeating destructive actions after a crash | Two-phase execution (intent recorded before, outcome after) + suspend/resume |
-| Safety depending on whoever is clicking | **PolicyGate**: safety is enforced by code, not by judgment |
-| One user's view of the app | Multi-role exploration + role-visibility comparison matrix |
+### Why not just ask an AI to click around?
 
-## 3. Design (in simple terms)
+An AI improvising with a browser forgets, rushes, skips, and cannot prove coverage. This tool replaces that with an obeying machine: **discovery is enumeration** (every control, not interesting-looking ones), **completion is computed** (empty queue, not "I think we're done"), and **skipping is impossible** (everything left un-done stays visible as a named gap). The AI, when you attach one, becomes a *manager* that reads evidence and requests follow-ups — the engine still does all the work and all the recording.
 
-- **One CLI** (`wde`) drives everything. No frontend.
-- **A real browser** (Playwright + Chromium) does the interacting; multiple "senses" discover the page: DOM scan, browser accessibility tree, event instrumentation, optional vision model.
-- **A database ledger** (PostgreSQL) is the single source of truth: engagements, pages, elements, tasks, statuses, findings. If the process dies, work resumes from the ledger.
-- **The pipeline:** authenticate roles → scroll+discover page → enqueue one task per element/operation → execute each task through the **PolicyGate** → capture + correlate network traffic → audit for misses → report.
-- **Safety is code, not judgment:** every operation is risk-classified (1 = read-only, 2 = reversible change, 3 = destructive/irreversible). `lower-env` profile auto-executes all; `prod` profile default-denies 2 and 3. Emails/notifications/external side effects can be denied independently. Rate limiting and an LLM budget cap are built in.
-- **Deterministic-first:** the engine runs on rules, not AI. AI slots exist but are optional and never authoritative — an AI may *propose* work; it can never reorder the queue, delete tasks, or authorize an action.
-- **Evidence:** request/response bodies are stored as content-addressed files (sha256, deduped, integrity-checked); the database keeps references, hashes and sizes. Credentials never appear in logs or reports (redaction is recursive).
-- **MCP server** (`wde-mcp`) exposes the same engine to AI assistants as a set of tools — same rules, same safety, no bypass path.
+---
 
-## 4. Setup
+## 2. Setup
 
-Requirements: Python 3.13, Docker (for PostgreSQL), Playwright Chromium.
+### 2.1 Basic setup (the tool alone)
+
+Requirements: **Python 3.13**, **Docker**, macOS/Linux.
 
 ```bash
+# 1. project + dependencies
 python3.13 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 .venv/bin/playwright install chromium
 
+# 2. database
 docker compose up -d postgres        # PostgreSQL 15 on localhost:5433
-cp .env.example .env                 # set WDE_DATABASE_URL (+ secrets when needed)
-.venv/bin/wde db upgrade             # create the 22-table schema
+cp .env.example .env                 # then edit .env (see below)
+.venv/bin/wde db upgrade             # creates the 22-table schema
 
-.venv/bin/wde selftest browser       # sanity: browser launches and navigates
+# 3. sanity check
+.venv/bin/wde selftest browser       # browser launches and navigates
 ```
 
-Optional: MCP adapter + AI brain → `.venv/bin/pip install -e ".[mcp]"`, then run `.venv/bin/wde-mcp`. The AI-driving procedure (loop, stopping condition, white-box cross-check) is in `docs/AI_DRIVER.md`; `wde converge <id>` drives engine rounds to the checkable stopping condition.
-
-## 5. Usage
+In `.env`, set the database URL and your app's login credentials (the tool reads
+secrets from environment variables, never from config files or the database):
 
 ```bash
-# 1. validate + create an engagement from a config file
-.venv/bin/wde engagement validate --file configs/example.yaml
-.venv/bin/wde engagement create --file configs/example.yaml
+WDE_DATABASE_URL=postgresql+asyncpg://wde:wde@localhost:5433/wde
 
-# 2. run it (foreground; pause/stop are cooperative, work is resumable)
-.venv/bin/wde run <engagement-id>
-.venv/bin/wde pause <engagement-id>     # stops at the next task boundary
-.venv/bin/wde resume <engagement-id>    # reconciles unfinished work, continues
-.venv/bin/wde status <engagement-id>
-
-# 3. inspect results
-.venv/bin/wde report show coverage --engagement <id>
-.venv/bin/wde report export api --engagement <id> --format xlsx --out api.xlsx
-.venv/bin/wde api-export <id>           # observed-facts API inventory (JSON)
-.venv/bin/wde evidence list <id>
-.venv/bin/wde report compare <id1> <id2>
+# for each role in your config, e.g. credentials_ref: ACME_ADMIN
+ACME_ADMIN_USERNAME=your-username
+ACME_ADMIN_PASSWORD=your-password
 ```
 
-### Configuration (engagement YAML) — main options and values
+### 2.2 Setup to work with AI
 
-| Section | Key | Values (default) | Meaning |
-|---|---|---|---|
-| `engagement` | `name`, `target_url` | — | What to explore |
-| `engagement.authorization` | `acknowledged_by` | required | You must acknowledge you're authorized to test the target; without it creation is refused |
-| `execution` | `profile` | `lower-env` \| `prod` (default `prod`) | `lower-env` auto-executes risk categories 1–3; `prod` default-denies 2 and 3 |
-| `execution` | `external_side_effects` | `allow` \| `deny` (default `deny`) | Blocks emails/notifications/third-party integrations regardless of profile |
-| `execution` | `allowed_operations` | list | Explicit Category-2/3 allowances in prod (e.g. `edit`, `delete`) |
-| `execution` | `denied_url_patterns` | list | URLs never touched |
-| `execution` | `max_depth`, `max_runtime_minutes` | 6 / 480 | Exploration bounds |
-| `scope` | `include` / `exclude` | URL patterns | Where the browser may go |
-| `roles[]` | `credentials_ref` | e.g. `ACME_ADMIN` | Secrets resolve from env: `ACME_ADMIN_USERNAME`, `ACME_ADMIN_PASSWORD` (never stored in config/DB) |
-| `rate_limit` | `enabled`, `max_requests_per_second`, `action_delay_ms` | true / 5.0 / 750 | Load control (fully disableable) |
-| `test_data` | `markers.prefix` | `wt-` | All test values are visibly marked |
-| `test_data` | `negative_probing` | false (default) | **Opt-in** invalid-value probes of declared form constraints; still policy-gated |
-| `exploration` | `keyboard_exploration` | false (default) | **Opt-in** Tab sweep + command-palette probe per page |
-| `exploration` | `audit.max_rounds`, `audit.settle_ms` | 2 / 900 | Independent re-check budget |
-| `browser` | `proxy.server`, `proxy.bypass` | — | e.g. route all traffic through Burp |
-| `llm_budget` | cap | — | Engagement pauses if AI spend reaches the cap |
+The tool ships with an MCP server — the standard protocol AI assistants (Claude,
+and other MCP clients) use to operate tools. Install and register it:
 
-A full worked example lives in `configs/example.yaml`.
+```bash
+.venv/bin/pip install -e ".[mcp]"     # installs the MCP adapter (optional extra)
+```
 
-## 6. "Why not just tell an AI to explore it with Playwright?"
+Register the server with your AI client (example for Claude Desktop / Claude Code):
 
-**This tool uses Playwright too — but it is not "an AI clicking around."** The engine is deterministic; the AI, when present, is a managed assistant. The difference matters:
+```json
+{
+  "mcpServers": {
+    "web-discovery-engine": {
+      "command": "/full/path/to/this/project/.venv/bin/wde-mcp"
+    }
+  }
+}
+```
 
-| | AI + Playwright (raw) | iExplorer |
+### 2.3 How to use it with AI
+
+Once connected, you talk to your AI in plain language — **the AI is the manager, the engine is the worker**:
+
+> *"Explore http://staging.example.com with the admin role and give me the full inventory."*
+
+What the AI then does (fully documented in `docs/AI_DRIVER.md`):
+
+1. **`converge`** — starts the engine; it explores everything it can, recursively, until the task queue empties.
+2. **`review_queue`** — reads everything that failed or needs judgment (with the actual error responses).
+3. **`task_exchanges`** — reads the captured request/response of any task to understand *why* it failed.
+4. **`enqueue_task`** — requests a smarter retry ("the server rejected the default value; fill with X instead"). This becomes a normal, policy-checked, recorded task.
+5. **`converge`** again — the engine executes the requests.
+6. Repeats until the **stopping condition** is met: no open tasks, no unresolved audit findings, and a full round that produced nothing new. The AI cannot stop early by feeling "done" — the ledger decides.
+
+The AI **cannot** bypass safety: it has no raw-HTTP capability, cannot reorder or delete work, and cannot change your restrictions. It reads evidence and requests work; the engine executes and records.
+
+---
+
+## 3. Configuration — defaults, restrictions, and what to change
+
+A full worked example: `configs/example.yaml`. This is the minimal skeleton:
+
+```yaml
+engagement:
+  name: my-first-engagement
+  target_url: https://staging.example.com
+  environment: uat
+  authorization:                      # required — the tool refuses to run without it
+    acknowledged_by: Your Name
+    authorized_on: '2026-12-07'
+    reference: TICKET-123
+execution:
+  profile: lower-env                  # see the restriction table below
+  external_side_effects: deny
+scope:
+  include: [ "https://staging.example.com/*" ]
+  exclude: [ "*/logout" ]
+roles:
+  - name: admin
+    login_url: https://staging.example.com/login
+    credentials_ref: ACME_ADMIN       # resolved from env: ACME_ADMIN_USERNAME / _PASSWORD
+    selectors:
+      username: "input[name='username']"     # YOU tell it where the login boxes are
+      password: "input[name='password']"
+      submit: "button[type='submit']"
+    success_indicator: "text=Dashboard"      # how it knows login worked
+```
+
+### The restriction levels — most important setting first
+
+| Setting | Values (default **bold**) | What it means |
 |---|---|---|
-| Coverage | Whatever the AI happens to click | Ledger-driven: every discovered element becomes a task; nothing is silently skipped |
-| Memory | None — context window, then gone | PostgreSQL ledger; runs pause/resume across hours or days |
-| Evidence | Chat transcript | Hashed request/response bodies, screenshots, per-task audit trail |
-| "Did we see everything?" | Unanswerable | Computed: statuses per element/page + gaps report + auditor re-check |
-| Safety | The AI's judgment in the moment | PolicyGate: risk-classified operations, prod default-deny, side-effect denial, rate limits — enforced in code |
-| Repeatability | Different every time | Same config → same systematic procedure; results are queryable and comparable |
-| API correlation | Usually missed | Action-attributed request capture with confidence scores |
+| `execution.profile` | **`prod`** (restricted) / `lower-env` (unrestricted) | **`prod` = safe mode**: read-only actions run automatically; anything that changes data (category 2) or is destructive (category 3) is refused and recorded as BLOCKED unless you list it in `allowed_operations`. **`lower-env` = full exploration**: all categories execute automatically — use only on test/staging environments you own. |
+| `execution.external_side_effects` | **`deny`** / `allow` | Blocks anything that emails/notifies/contacts third parties, regardless of profile. Keep `deny` unless you explicitly want it. |
+| `execution.allowed_operations` | list, default empty | In prod mode, explicitly permit e.g. `[create, edit]` |
+| `scope.include` / `exclude` | URL patterns | Where the browser may and may not go |
+| `test_data.negative_probing` | **`false`** / `true` | Opt-in: submits deliberately invalid values to test whether the server enforces its own declared rules. Off by default; still policy-checked even when on. |
+| `exploration.keyboard_exploration` | **`false`** / `true` | Opt-in: keyboard Tab-sweep + command-palette probe per page |
+| `rate_limit.*` | **enabled**, 5 req/s, 750 ms delay | Politeness/load control; disable only on your own test box |
+| `browser.proxy.server` | unset | e.g. `http://127.0.0.1:8080` to route traffic through Burp |
+| `ai.budget_cap_usd` | unset / value | Engagement pauses if AI spend reaches the cap |
 
-**Does it use Playwright with AI?** Playwright: always. AI: optional and auxiliary by design — the visual-discovery pass can use a vision model, and an LLM planning role is specified for ambiguous cases (deliberately not yet enabled; the engine stays fully functional without any AI).
+**Recommended starting point:** `profile: lower-env` + `external_side_effects: deny` on a staging environment — full exploration, but no emails go out. Use `prod` profile (or `lower-env` + narrow `scope`) anywhere you cannot afford state changes.
 
-**What changes when the AI drives *this tool* instead of raw Playwright?** With raw Playwright MCP, the AI is the worker improvising browser actions. With this tool's MCP, the AI is a manager: it calls high-level tools (`run_start`, `run_status`, `report_show`, `api_inventory`, …) and the engine does systematic, policy-enforced, ledger-backed exploration. The AI gets reliable structured answers with evidence instead of improvising — and it cannot talk the engine into doing anything PolicyGate forbids, because there is no bypass path.
+---
 
-## 7. Reports you get
+## 4. How to run and review the output
 
-- **Hierarchy** — application tree with page states and scroll status
-- **Functionality** — every element with its task status or explicit disposition
-- **API inventory** — observed endpoints (method, path template, request examples) — observed facts only, nothing inferred
-- **Forms** — fields, labels, types, declared validation rules, conditional-field dependencies, negative-probe results (`rejected_by: html5 | server | accepted`)
-- **Business logic** — observed workflows, action-level transitions, URL-structure relationship candidates
-- **Coverage** — task/page statuses, completion claim (`complete` | `partial` — never a percentage)
-- **Gaps** — pending/blocked work, open audit findings, uncertain elements, unverified pages, role "not_observed" entries
-- **Cost** — LLM usage by task/model/engagement (zero if no AI used)
-- **Evidence** — the manifest of stored artifacts
-
-JSON is canonical; CSV/HTML/XLSX exports are flat projections.
-
-## 8. Testing
+### Running
 
 ```bash
-.venv/bin/python -m pytest tests -q
+# validate the config, then create the engagement (returns an engagement ID)
+.venv/bin/wde engagement validate --file my-engagement.yaml
+.venv/bin/wde engagement create --file my-engagement.yaml
+
+# run it — and let the loop drive to the honest stopping condition
+.venv/bin/wde converge <engagement-id>
+
+# (or plain run / pause / resume / stop)
+.venv/bin/wde run <engagement-id>
+.venv/bin/wde pause <engagement-id>
+.venv/bin/wde resume <engagement-id>
+.venv/bin/wde status <engagement-id>       # live progress from the ledger
 ```
 
-259 tests (unit + integration + acceptance), each run against its own ephemeral `wde_test_<uuid>` database. Requires the Docker Postgres up. `ruff` and `mypy` clean.
+### Reviewing the output — start with these three
 
-## 9. Project layout
-
-```
-src/wde/            engine packages (browser, discovery, exploration, forms, scrolling,
-                    network, correlation, roles, business_logic, auditor, reporting,
-                    evidence, state, ai, engagement, cli, mcp_server)
-migrations/         Alembic schema (22 tables)
-tests/              unit / integration / acceptance + fixture apps + fixtures
-docs/               authoritative docs: requirements, architecture, DB design,
-                    decisions log (D-001…), known issues (KI-001…), implementation status
-plan.md             approved specification
-configs/example.yaml   worked engagement configuration
+```bash
+.venv/bin/wde report show coverage --engagement <id>   # 1. what got done?
+.venv/bin/wde report show gaps --engagement <id>       # 2. what did NOT, and why?
+.venv/bin/wde report show api --engagement <id>        # 3. what APIs were observed?
 ```
 
-## 10. Status and honest limits
+**Which files to open, in order:**
 
-Implementation roadmap (Phases 0–10) complete; post-roadmap refinements implemented (auditor keyboard pass, fingerprint normalization, negative-value probing, MCP server). Known limitations are recorded openly in `docs/KNOWN_ISSUES.md` — notably: element identity is probabilistic by design (uncertain cases are flagged, never silently merged), the auditor shares the explorer's fundamental blindness, real-client factors (WAFs, SSO, bot detection) need engagement-time calibration, and proxy TLS interception is unverified against a live Burp. Where the tool *can't* know something, reports say "needs review" — never a confident guess.
+| Report | How to get it | How to read it |
+|---|---|---|
+| **Coverage** | `report show coverage` | `completion: complete` (ledger-proven) or `partial` (open work remains — the tool cannot say "100%"). Per-page status + scroll status. |
+| **Gaps** | `report show gaps` | The honesty inventory: pending/blocked tasks, open audit findings, uncertain elements, unverified pages. **Anything not covered is listed here with its reason — nothing fails silently.** |
+| **API inventory** | `report show api` or `api-export <id>` | Observed endpoints (method, path template, real request/response examples). Observed facts only — nothing inferred. |
+| **Functionality** | `report show functionality` | Every element found + its task status or explicit disposition |
+| **Forms** | `report show forms` | Fields, labels, declared validation rules, conditional fields, probe results (`rejected_by: html5 / server / accepted`) |
+| **Business logic** | `report show business-logic` | Workflows, action-level transitions, URL-structure relationships |
+| **Hierarchy** | `report show hierarchy` | The application tree with page states |
+| **Evidence** | `evidence list <id>` | Manifest of stored request/response bodies (sha256-addressed files under `evidence/<engagement>/`) |
+
+Export any of them: `report export api --engagement <id> --format xlsx --out api.xlsx` (`json` / `csv` / `html` / `xlsx`).
+
+**Understanding the statuses** — every control ends in exactly one of these:
+
+| Status | Meaning |
+|---|---|
+| `VERIFIED` | Executed; expected evidence captured (or none was expected) |
+| `NEEDS_REVIEW` | Executed but the outcome needs human/AI judgment (e.g. no network evidence where some was expected) |
+| `FAILED` | Could not execute — reason recorded |
+| `BLOCKED` | The safety policy refused — reason recorded |
+| `NOT_APPLICABLE` | Deliberately skipped, with a recorded disposition (e.g. logout button — clicking it would kill the session) |
+
+If a status is `NEEDS_REVIEW`/`FAILED`/`BLOCKED`, the **gaps report** explains why — and if an AI is connected, it can read the captured evidence and request a smarter retry (`docs/AI_DRIVER.md`).
+
+---
+
+## 5. Testing & project layout
+
+```bash
+.venv/bin/python -m pytest tests -q    # 271 tests; needs the Docker Postgres up
+```
+
+Each test run creates its own throwaway database and drops it afterwards. `ruff` and `mypy` are clean.
+
+```
+src/wde/            the engine (browser, discovery, exploration, forms, scrolling,
+                    network, correlation, roles, auditor, reporting, evidence,
+                    state, ai, engagement, cli, mcp_server)
+migrations/         database schema (Alembic, 22 tables)
+tests/              unit / integration / acceptance + two fixture applications
+docs/               architecture, database design, decisions log (D-001…),
+                    known issues (KI-001…), AI driving guide (AI_DRIVER.md)
+plan.md             the approved specification
+configs/example.yaml   full worked configuration
+```
+
+## 6. Status and honest limits
+
+Implementation roadmap (Phases 0–10) complete, plus post-roadmap work: auditor keyboard pass, fingerprint normalization, negative-value probing, the MCP server, and the AI-in-the-loop with a checkable stopping condition. Known limitations are recorded openly in `docs/KNOWN_ISSUES.md` — element identity is probabilistic by design (uncertain items are flagged, never silently merged), the auditor shares the explorer's fundamental senses, real-client factors (WAFs, SSO, bot detection) need engagement-time calibration. Where the tool *cannot* know something, it reports "needs review" — never a confident guess.
