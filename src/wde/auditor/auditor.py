@@ -18,6 +18,9 @@ Passes (H1):
                             that were still changing when discovery concluded.
 - ``visual`` (optional)     vision callable → boxes → elementFromPoint-resolved
                             observations (D-024) — secondary, mock in tests.
+- ``keyboard_traversal``    bounded Tab sweep + command-palette probe (KI-023
+                            refinement) — catches controls reachable only via
+                            keyboard focus or keyboard-invoked overlays.
 
 Discrepancy classes (H2):
 - ``missing_element``  present now, absent from the recorded ledger → finding +
@@ -44,6 +47,7 @@ from wde.discovery.engine import DiscoveryEngine
 from wde.discovery.mutation import MutationWatcher
 from wde.discovery.reconcile import DiscoveredElement
 from wde.discovery.sources import element_identity
+from wde.exploration.keyboard import keyboard_probe
 from wde.logging_setup import get_logger
 from wde.state.models import AuditResult
 from wde.state.repository import TaskRepository
@@ -62,6 +66,7 @@ PASS_A11Y = "a11y_reconciliation"
 PASS_SCROLL = "scroll_compare"
 PASS_MUTATION = "mutation_review"
 PASS_VISUAL = "visual"
+PASS_KEYBOARD = "keyboard_traversal"
 
 
 @dataclass
@@ -183,6 +188,22 @@ class DiscoveryAuditor:
             ]
             self._diff(report, expected, new_visual, PASS_VISUAL)
 
+        # Pass 6: keyboard traversal (KI-023 — controls reachable only via
+        # keyboard focus or keyboard-invoked overlays, e.g. command palettes).
+        # The probe is read-only (Tab/Ctrl+K/Escape, no activation). Two
+        # detections: (a) anything the probe left in the DOM diffs like any
+        # other scan; (b) focused descriptors matching neither the ledger nor
+        # any scanned element are findings of their own.
+        probe = await keyboard_probe(handle.page)
+        kb_scan = await auditor.scan(handle.page, dom_only=True)
+        report.passes[PASS_KEYBOARD] = {
+            "focused": len(probe.focused),
+            "palette": probe.palette_found,
+            "elements": len(kb_scan.elements),
+        }
+        self._diff(report, expected, kb_scan.elements, PASS_KEYBOARD)
+        self._diff_focused(report, expected, kb_scan.elements, probe.focused)
+
         await self._persist(handle.page, page_id, report)
         report.tasks_created = await self._propose_tasks(report)
         log.info("audit.completed", page=str(page_id), findings=len(report.findings),
@@ -239,6 +260,56 @@ class DiscoveryAuditor:
             observation=observation,
             detected_by=[],
         )
+
+    def _diff_focused(self, report: AuditReport, expected: dict[str, dict],
+                      scanned: list[DiscoveredElement], focused: list[dict]) -> None:
+        """Keyboard-pass detection (b): a control the sweep *focused* that is
+        neither in the recorded ledger nor in any fresh scan is a finding.
+        Matching is by (tag, aria, text-prefix) — focus descriptors carry no
+        struct-ctx identity (KI-014 discipline: plausible controls only, and
+        structural/non-actionable tags are excluded)."""
+        def key(tag: str, aria: str, text: str) -> tuple:
+            return (tag, aria, text[:60])
+
+        scanned_keys = {key(e.observation.get("tag", ""), e.observation.get("ariaLabel", ""),
+                            e.observation.get("text", "")) for e in scanned}
+        expected_keys = {key(o.get("tag", ""), o.get("ariaLabel", ""), o.get("text", ""))
+                         for o in expected.values()}
+        for info in focused:
+            tag = info.get("tag", "")
+            if not tag or tag in self.NON_ACTIONABLE_TAGS:
+                continue
+            aria, text = info.get("aria", ""), info.get("text", "")
+            if key(tag, aria, text) in scanned_keys or key(tag, aria, text) in expected_keys:
+                continue
+            existing = next(
+                (f for f in report.findings
+                 if f.audit_type not in {PASS_MUTATION}
+                 and f.observation is not None
+                 and f.observation.get("text", "")[:60] == text[:60]
+                 and f.observation.get("ariaLabel", "") == aria
+                 and f.observation.get("tag") == tag),
+                None,
+            )
+            if existing is not None:
+                if PASS_KEYBOARD not in existing.detected_by:
+                    existing.detected_by.append(PASS_KEYBOARD)
+                continue
+            from wde.exploration.planner import assign_op
+
+            observation = {"tag": tag, "ariaLabel": aria, "text": text,
+                           "role": info.get("role", ""), "type": info.get("type", ""),
+                           "ancestorContext": []}
+            report.findings.append(AuditFinding(
+                audit_type="missing_element",
+                discrepancy={"identity_hash": f"kb:{tag}:{aria}:{text[:40]}",
+                             "tag": tag, "text": text[:60], "aria": aria,
+                             "via": PASS_KEYBOARD},
+                severity=SEVERITY_MAJOR,
+                proposed_task_type=assign_op(observation),
+                observation=observation,
+                detected_by=[PASS_KEYBOARD],
+            ))
 
     # -- persistence + proposals --------------------------------------------------
 

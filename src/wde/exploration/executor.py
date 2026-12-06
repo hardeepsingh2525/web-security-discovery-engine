@@ -27,6 +27,7 @@ from playwright.async_api import FilePayload, Page
 from wde.coverage.engine import TaskOutcome
 from wde.discovery.engine import DiscoveryEngine, PageDiscovery
 from wde.exploration.classify import classify_action
+from wde.exploration.keyboard import keyboard_probe
 from wde.exploration.planner import ExecutionPlan
 from wde.exploration.policy import PolicyGate
 from wde.exploration.workflow_stack import WorkflowStack
@@ -37,30 +38,8 @@ from wde.state.path_replay import PathReplay, PathStep, RestoreStatus, locate_el
 log = get_logger(__name__)
 
 MAX_DROPDOWN_OPTIONS = 6
-MAX_KEY_SWEEP_STEPS = 15
 SETTLE_MS = 250
 TEST_FILE_NAME = "wt-upload.txt"
-
-KEY_SWEEP_SCRIPT = """
-(steps) => {
-  const out = [];
-  for (let i = 0; i < steps; i++) {
-    // Tab sweep: record the focused control after each step
-    document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Tab', bubbles: true}));
-  }
-  return out.length;
-}
-"""
-
-PALETTE_PROBE_SCRIPT = """
-() => {
-  // Command-palette probe: dispatch the common shortcuts and look for a
-  // newly-visible input/dialog within the settle window
-  document.dispatchEvent(new KeyboardEvent('keydown', {key: 'k', ctrlKey: true, bubbles: true}));
-  document.dispatchEvent(new KeyboardEvent('keydown', {key: 'k', metaKey: true, bubbles: true}));
-  return null;
-}
-"""
 TEST_FILE_CONTENT = b"web-discovery-engine upload test payload"
 
 
@@ -221,33 +200,8 @@ class ElementExecutor:
                 await page.wait_for_timeout(80)
             elif plan.op == "key_sweep":
                 # G3/D-014: bounded Tab sweep + command-palette probe
-                await page.keyboard.press("Control+k")
-                await page.wait_for_timeout(300)
-                palette_input = page.locator("[role='dialog'] input, .palette input, [data-palette] input").first
-                palette_found = False
-                try:
-                    palette_found = await palette_input.is_visible()
-                except Exception:  # noqa: BLE001
-                    palette_found = False
-                focused: list[dict] = []
-                for _ in range(MAX_KEY_SWEEP_STEPS):
-                    await page.keyboard.press("Tab")
-                    info = await page.evaluate(
-                        "() => { const el = document.activeElement;"
-                        " return el && el.tagName ? {tag: el.tagName.toLowerCase(),"
-                        " aria: el.getAttribute('aria-label') || '',"
-                        " text: (el.textContent || '').trim().slice(0, 60)} : null; }"
-                    )
-                    if info:
-                        focused.append(info)
-                if palette_found:
-                    focused.append({"tag": "input", "aria": "command palette",
-                                    "text": "command-palette input"})
-                sweep_summary = (
-                    f"key sweep: {len(focused)} focused controls; "
-                    f"palette={'found' if palette_found else 'absent'}"
-                )
-                await page.keyboard.press("Escape")
+                probe = await keyboard_probe(page)
+                sweep_summary = probe.summary
             else:
                 error = f"unsupported operation: {plan.op}"
         except Exception as exc:  # noqa: BLE001 - interaction failures are outcomes, not crashes

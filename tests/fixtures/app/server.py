@@ -140,6 +140,32 @@ window.addEventListener('scroll', () => {
 </script>
 </body></html>"""
 
+# Keyboard-only surface (KI-023): the only extra control is a command palette
+# that exists in the DOM but becomes visible/focusable only on Ctrl/Cmd+K —
+# invisible to ordinary discovery scans and reachable only by the keyboard.
+PALETTE_PAGE = """<!DOCTYPE html><html><head><title>Palette Page</title></head><body>
+<h1>Palette Page</h1>
+<button type="button" id="plain-btn">Plain action</button>
+<input type="text" name="plain-field" aria-label="Plain field">
+<div id="palette" data-palette style="display:none">
+  <input type="text" aria-label="Palette command input" id="palette-input">
+  <button type="button" id="palette-run">Run command</button>
+</div>
+<script>
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+    e.preventDefault();
+    const p = document.getElementById('palette');
+    p.style.display = 'block';
+    document.getElementById('palette-input').focus();
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') document.getElementById('palette').style.display = 'none';
+});
+</script>
+</body></html>"""
+
 APP_PAGE = """<!DOCTYPE html><html><head><title>Resource Workspace</title></head><body>
 <style>
   #custom-slider, #custom-icon { display: inline-block; width: 32px; height: 32px; background: #ddd; vertical-align: middle; margin-right: 8px; }
@@ -483,6 +509,8 @@ class AppHandler(BaseHTTPRequestHandler):
             self._send(LONG_PAGE)
         elif path == "/stuck":
             self._send(STUCK_PAGE)
+        elif path == "/palette":
+            self._send(PALETTE_PAGE)
         elif path == "/logout":
             token = self._cookie()
             self.state.expire(token)

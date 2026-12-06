@@ -243,3 +243,46 @@ async def test_visual_pass_detects_omission_with_mock_vision(env) -> None:
     detected = {f.discrepancy.get("identity_hash") for f in report.findings
                 if f.audit_type == "missing_element"}
     assert omitted_hash in detected
+
+
+async def test_keyboard_pass_detects_palette_control(env, app_server) -> None:
+    """Keyboard traversal pass (KI-023 refinement): a command palette that is
+    hidden until Ctrl/Cmd+K is invisible to ordinary discovery scans — the
+    keyboard pass must detect it as a missing element and propose a task."""
+    await env.page.goto(app_server.base_url + "/palette")
+    await env.page.wait_for_load_state("domcontentloaded")
+    page_id = await env.hierarchy.record_page(
+        route="/palette", title="Palette Page", state_fingerprint="palette-fp")
+    ledger = await _discover_and_record(env, page_id)
+    assert ledger, "nothing discovered on /palette"
+
+    report = await env.auditor.audit_page(env.handle, page_id=page_id, expected=ledger)
+    assert report.passes.get("keyboard_traversal") is not None
+    assert report.passes["keyboard_traversal"]["palette"] is True, \
+        "palette probe did not detect the fixture palette"
+
+    kb_findings = [f for f in report.findings
+                   if "keyboard_traversal" in f.detected_by
+                   and f.audit_type == "missing_element"]
+    assert kb_findings, "keyboard pass detected no palette control"
+    assert any("palette" in (f.observation or {}).get("ariaLabel", "").lower()
+               or "palette" in (f.observation or {}).get("text", "").lower()
+               for f in kb_findings), \
+        f"palette control not among keyboard findings: {[f.observation for f in kb_findings]}"
+    # the finding proposes a task like every other missing_element (H3)
+    assert report.tasks_created, "keyboard finding produced no proposed task"
+
+
+async def test_keyboard_pass_no_false_positives_on_known_surface(env) -> None:
+    """The keyboard pass adds no findings when every focused control is already
+    in the ledger (precision matters as much as recall)."""
+    page_id = await env.hierarchy.record_page(
+        route="/", title="Resource Workspace", state_fingerprint="kb-stable-fp")
+    ledger = await _discover_and_record(env, page_id)
+
+    report = await env.auditor.audit_page(env.handle, page_id=page_id, expected=ledger)
+    kb_findings = [f for f in report.findings
+                   if "keyboard_traversal" in f.detected_by
+                   and f.audit_type == "missing_element"]
+    assert kb_findings == [], \
+        f"keyboard pass false positives on a fully-recorded surface: {[f.observation for f in kb_findings]}"
